@@ -4,9 +4,10 @@ linearization.
 
 The two exits are the pure ones. An empty remainder is a linearization (`sound_done`).
 A return on the empty stack is not (`inv_fail`). `checkSingle_exit_iff` packages them.
-The Go function's loop is the one step still open: `lift` and `unlift` update the
-linked list by field stores through locals, and the automation does not step those
-loads (`load_next_field` is the same load with the address already a value).
+`lift` and `unlift` are proved by loading each field the way `load_next_field`
+does, after the owning points-to is split out. The Go search is still open: it
+starts with `makeLinkedEntries`, which has no wp, and the loop needs the whole
+linked list around those pointer updates.
 -/
 module
 
@@ -50,10 +51,10 @@ abbrev checkSingle.spec : Prop :=
     {{ (b : Bool) (lin : GoSlice), RET (PairV #b #lin);
         hist ↦*{dq} goes ∗ ⌜b = true ↔ Linearizable M h⌝ }}
 
-/-- Blocked on the search loop. The field loads in `lift` and `unlift` are not
-stepped by `wp_auto` (`load_next_field` is that load once the address is a value),
-so the loop cannot yet be tied to `inv_push`, `inv_skip`, `inv_pop` and `inv_fail`.
-The pure exits are `checkSingle_exit_iff`. -/
+/-- The search itself. `lift_end`, `lift_mid`, `unlift_end`, and `unlift_mid` are
+the pointer updates a step of this loop would call. Reaching them needs
+`makeLinkedEntries` and the ownership of the whole list, which this proof does
+not have. The pure exits are `checkSingle_exit_iff`. -/
 theorem checkSingle.wp_proof : checkSingle.spec (GF := GF) (hG := hG) := by
   sorry
 

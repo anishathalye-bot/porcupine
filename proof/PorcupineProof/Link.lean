@@ -3,7 +3,9 @@
 of the linked list, and put them back.
 
 The nodes written through are distinct. `match.next` may be nil, which is the
-node at the end of the list; the store into it is skipped.
+node at the end of the list; the store into it is skipped. Each field load is
+the `load_next_field` load: read the local, reduce the field address, then
+`wp_load` once that node's points-to stands on its own.
 -/
 module
 
@@ -50,9 +52,7 @@ abbrev lift_end.spec : Prop :=
         match_ ↦ vm ∗
         mprev ↦ ({ vmp with next' := null } : node) }}
 
-/-- Loading `node.next` when the address is the field instruction. `lift` writes
-this field; its generated body takes the address through a local, which the
-automation does not step. -/
+/-- Loading `node.next` when the address is already the field instruction. -/
 theorem load_next_field (l : Loc) (v : node) :
     {{ (l ↦ v : IProp GF) }}
       (Let "a"
@@ -63,6 +63,77 @@ theorem load_next_field (l : Loc) (v : node) :
   iintro %Φ Hl HΦ
   wp_auto
   iapply HΦ $$ Hl
+
+theorem lift_end.wp_proof : lift_end.spec (GF := GF) (hG := hG) := by
+  intro entry prev next match_ mprev ve vp vn vm vmp
+    hprev hnext hmatch hmprev hmnext
+    h1 h2 h3 h4 h5 h6 h7 h8 h9 h10
+  wp_start as H
+  wp_bind (App (Val exceptionDo) _)
+  rw [exceptionDo_unseal]
+  dsimp only [exceptionDoDef]
+  wp_alloc_auto
+  wp_pures
+  wp_load
+  icases H with ⟨He, Hp, Hn, Hm, Hmp⟩
+  wp_pures
+  wp_load
+  -- `entry.prev.next = entry.next`
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  rw [hprev, hnext]
+  wp_pures
+  wp_store
+  wp_pures
+  -- `entry.next.prev = entry.prev`
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  rw [hprev]
+  wp_pures
+  wp_load
+  rw [hnext]
+  wp_pures
+  wp_store
+  wp_pures
+  -- `match := entry.match`
+  wp_load
+  wp_pures
+  wp_load
+  rw [hmatch]
+  wp_pures
+  wp_alloc_auto
+  wp_pures
+  wp_store
+  wp_pures
+  -- `match.prev.next = match.next`
+  wp_load
+  wp_pures
+  wp_load
+  rw [hmnext]
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  rw [hmprev]
+  wp_pures
+  wp_store
+  wp_pures
+  -- `match.next == nil`
+  wp_load
+  wp_pures
+  wp_load
+  rw [hmnext]
+  wp_pures
+  rw [executeVal_unseal]
+  dsimp only [executeValDef]
+  wp_pures
+  iapply HΦ
+  iframe
 
 /-- The same stores when `match.next` is a further distinct node. -/
 abbrev lift_mid.spec : Prop :=
@@ -84,6 +155,79 @@ abbrev lift_mid.spec : Prop :=
         mprev ↦ ({ vmp with next' := mnext } : node) ∗
         mnext ↦ ({ vmn with prev' := mprev } : node) }}
 
+theorem lift_mid.wp_proof : lift_mid.spec (GF := GF) (hG := hG) := by
+  intro entry prev next match_ mprev mnext ve vp vn vm vmp vmn
+    hprev hnext hmatch hmprev hmnext hnn
+    h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15
+  wp_start as H
+  wp_bind (App (Val exceptionDo) _)
+  rw [exceptionDo_unseal]
+  dsimp only [exceptionDoDef]
+  wp_alloc_auto
+  wp_pures
+  wp_load
+  icases H with ⟨He, Hp, Hn, Hm, Hmp, Hmn⟩
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  rw [hprev, hnext]
+  wp_pures
+  wp_store
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  rw [hprev]
+  wp_pures
+  wp_load
+  rw [hnext]
+  wp_pures
+  wp_store
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  rw [hmatch]
+  wp_pures
+  wp_alloc_auto
+  wp_pures
+  wp_store
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  rw [hmnext]
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  rw [hmprev]
+  wp_pures
+  wp_store
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  rw [hmnext]
+  wp_pures
+  wp_if_destruct
+  · exfalso
+    exact hnn rfl
+  · rw [hmnext, hmprev]
+    wp_pures
+    wp_store
+    wp_pures
+    rw [executeVal_unseal]
+    dsimp only [executeValDef]
+    wp_pures
+    iapply HΦ
+    iframe
+
 /-- `unlift` with `match.next` nil. -/
 abbrev unlift_end.spec : Prop :=
   ∀ (entry prev next match_ mprev : Loc) (ve vp vn vm vmp : node),
@@ -100,6 +244,68 @@ abbrev unlift_end.spec : Prop :=
         next ↦ ({ vn with prev' := entry } : node) ∗
         match_ ↦ vm ∗
         mprev ↦ ({ vmp with next' := match_ } : node) }}
+
+theorem unlift_end.wp_proof : unlift_end.spec (GF := GF) (hG := hG) := by
+  intro entry prev next match_ mprev ve vp vn vm vmp
+    hprev hnext hmatch hmprev hmnext
+    h1 h2 h3 h4 h5 h6 h7 h8 h9 h10
+  wp_start as H
+  wp_bind (App (Val exceptionDo) _)
+  rw [exceptionDo_unseal]
+  dsimp only [exceptionDoDef]
+  wp_alloc_auto
+  wp_pures
+  wp_load
+  icases H with ⟨He, Hp, Hn, Hm, Hmp⟩
+  wp_pures
+  wp_load
+  rw [hmatch]
+  wp_pures
+  wp_alloc_auto
+  wp_pures
+  wp_store
+  wp_pures
+  -- `match.prev.next = match`
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  rw [hmprev]
+  wp_pures
+  wp_store
+  wp_pures
+  -- `match.next == nil`, then `entry.prev.next = entry` and `entry.next.prev = entry`
+  wp_load
+  wp_pures
+  wp_load
+  rw [hmnext]
+  wp_pures
+  -- `entry.prev.next = entry`
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  rw [hprev]
+  wp_pures
+  wp_store
+  wp_pures
+  -- `entry.next.prev = entry`
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  rw [hnext]
+  wp_pures
+  wp_store
+  wp_pures
+  rw [executeVal_unseal]
+  dsimp only [executeValDef]
+  wp_pures
+  iapply HΦ
+  iframe
 
 /-- `unlift` when `match.next` is a further distinct node. -/
 abbrev unlift_mid.spec : Prop :=
@@ -120,6 +326,72 @@ abbrev unlift_mid.spec : Prop :=
         match_ ↦ vm ∗
         mprev ↦ ({ vmp with next' := match_ } : node) ∗
         mnext ↦ ({ vmn with prev' := match_ } : node) }}
+
+theorem unlift_mid.wp_proof : unlift_mid.spec (GF := GF) (hG := hG) := by
+  intro entry prev next match_ mprev mnext ve vp vn vm vmp vmn
+    hprev hnext hmatch hmprev hmnext hnn
+    h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15
+  wp_start as H
+  wp_bind (App (Val exceptionDo) _)
+  rw [exceptionDo_unseal]
+  dsimp only [exceptionDoDef]
+  wp_alloc_auto
+  wp_pures
+  wp_load
+  icases H with ⟨He, Hp, Hn, Hm, Hmp, Hmn⟩
+  wp_pures
+  wp_load
+  rw [hmatch]
+  wp_pures
+  wp_alloc_auto
+  wp_pures
+  wp_store
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  rw [hmprev]
+  wp_pures
+  wp_store
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  rw [hmnext]
+  wp_pures
+  wp_if_destruct
+  · exfalso
+    exact hnn rfl
+  · wp_pures
+    rw [hmnext]
+    wp_pures
+    wp_store
+    wp_pures
+    wp_load
+    wp_pures
+    wp_load
+    wp_pures
+    wp_load
+    rw [hprev]
+    wp_pures
+    wp_store
+    wp_pures
+    wp_load
+    wp_pures
+    wp_load
+    wp_pures
+    wp_load
+    rw [hnext]
+    wp_pures
+    wp_store
+    wp_pures
+    rw [executeVal_unseal]
+    dsimp only [executeValDef]
+    wp_pures
+    iapply HΦ
+    iframe
 
 end wp
 end github_com.anishathalye.porcupine
