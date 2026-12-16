@@ -82,6 +82,48 @@ def matchOf (id : w64) : List entry → List Loc → Loc
   | _, [] => null
   | e :: es, n :: ns => if e.kind' = true ∧ e.id' = id then n else matchOf id es ns
 
+/-- A non-null `matchOf` is one of the suffix's node pointers. -/
+theorem matchOf_mem (id : w64) (es : List entry) (ns : List Loc) :
+    matchOf id es ns ≠ null → matchOf id es ns ∈ ns := by
+  induction es generalizing ns with
+  | nil => simp [matchOf]
+  | cons e es ih =>
+    cases ns with
+    | nil => simp [matchOf]
+    | cons n ns =>
+      simp only [matchOf]
+      by_cases h : e.kind' = true ∧ e.id' = id
+      · simp [h]
+      · simp only [h, ite_false]
+        intro hne
+        exact List.mem_cons_of_mem _ (ih ns hne)
+
+/-- Read one node out of `linked` and keep the wand that puts it back. -/
+theorem linked_borrow (m : Loc) :
+    ∀ (p : Loc) (ns : List (Loc × entry × Loc)), m ∈ ns.map (·.1) →
+      linked p ns ⊢ (∃ vm : node, m ↦ vm ∗ (m ↦ vm -∗ linked p ns) : IProp GF) := by
+  intro p ns hm
+  induction ns generalizing p with
+  | nil => simp at hm
+  | cons hd rest ih =>
+    simp only [List.map_cons, List.mem_cons] at hm
+    simp only [linked]
+    rcases hm with rfl | hm
+    · iintro ⟨Hn, Hr⟩
+      iexists (linkedNode hd.2.1 hd.2.2 (chainHead rest) p)
+      iframe Hn
+      iintro Hn
+      iframe Hn Hr
+    · iintro ⟨Hn, Hr⟩
+      ihave Hbor : iprop(∃ vm, m ↦ vm ∗ (m ↦ vm -∗ linked hd.1 rest)) $$ [Hr]
+      · exact ih hd.1 hm
+      icases Hbor with ⟨%vm, Hm, Hback⟩
+      iexists vm
+      iframe Hm
+      iintro Hm
+      ispecialize Hback $$ Hm
+      iframe Hn Hback
+
 /-- `ns` is `es` in order. A return's match is null. A call's match is the node of the
 earliest later return with the same id, or null when that return is absent. -/
 def linkedOk : List entry → List (Loc × entry × Loc) → Prop

@@ -38,20 +38,31 @@ variable {hlc : HasLC} {GF : BundledGFunctors} [hG : HeapGS hlc GF]
 variable [sem : go.Semantics]
 variable [package_sem : Assumptions]
 
-/-- `entry.match`, then `entry.value` and `match.value`, then `StepContext`. -/
-abbrev callBranchExpr (entry_ptr : Loc) (f : GoFunc) (ctx st : GoInterface) : Expr :=
-  Let "n"
-    (App (Val (GoInstruction (GoLoad (go.GoType.PointerType node.ty)))) (Val #entry_ptr))
-    (Let "m"
-      (App (Val (GoInstruction (GoLoad (go.GoType.PointerType node.ty))))
-        (App (Val (GoInstruction (StructFieldRef node.ty go!"match"))) (Var "n")))
-      (Let "vin"
+/-- The generated `StepContext` call: load `ctx`, `state`, both `value` fields, and
+`model.StepContext`, then call it. `matching` already holds the match pointer. -/
+abbrev callBranchExpr (entry_ptr ctx_ptr state_ptr model_ptr matching_ptr : Loc) : Expr :=
+  Let "$a0"
+    (App (Val (GoInstruction (GoLoad _root_.Perennial.context.Context.ty))) (Val #ctx_ptr))
+    (Let "$a1"
+      (App (Val (GoInstruction (GoLoad (go.GoType.InterfaceType [])))) (Val #state_ptr))
+      (Let "$a2"
         (App (Val (GoInstruction (GoLoad (go.GoType.InterfaceType []))))
-          (App (Val (GoInstruction (StructFieldRef node.ty go!"value"))) (Var "n")))
-        (Let "vout"
+          (App (Val (GoInstruction (StructFieldRef node.ty go!"value")))
+            (App (Val (GoInstruction (GoLoad (go.GoType.PointerType node.ty)))) (Val #entry_ptr))))
+        (Let "$a3"
           (App (Val (GoInstruction (GoLoad (go.GoType.InterfaceType []))))
-            (App (Val (GoInstruction (StructFieldRef node.ty go!"value"))) (Var "m")))
-          (App (App (App (App (Val #f) (Val #ctx)) (Val #st)) (Var "vin")) (Var "vout")))))
+            (App (Val (GoInstruction (StructFieldRef node.ty go!"value")))
+              (App (Val (GoInstruction (GoLoad (go.GoType.PointerType node.ty))))
+                (Val #matching_ptr))))
+          (App (App (App (App
+            (App (Val (GoInstruction (GoLoad (go.GoType.FunctionType
+              (go.signature.Signature
+                [_root_.Perennial.context.Context.ty, (go.GoType.InterfaceType []),
+                  (go.GoType.InterfaceType []), (go.GoType.InterfaceType [])]
+                false [go.bool, (go.GoType.InterfaceType [])])))))
+              (App (Val (GoInstruction (StructFieldRef Model.ty go!"StepContext")))
+                (Val #model_ptr)))
+            (Var "$a0")) (Var "$a1")) (Var "$a2")) (Var "$a3")))))
 
 /-- Giving the call node and its match node back restores `linked`. -/
 def linkBack (entryLoc matchLoc : Loc) (ve vm : node) (prev : Loc)
@@ -60,11 +71,13 @@ def linkBack (entryLoc matchLoc : Loc) (ve vm : node) (prev : Loc)
 
 /-- After the call: the list is back, and `Inv` has been pushed or skipped. -/
 def callBranchPost {σ α : Type} (M : SeqModel σ α) (h : List (Op α)) (es : List Entry)
-    (rep : GoInterface → σ → IProp GF) (st : GoInterface) (s : σ) (a : α)
+    (rep : GoInterface → σ → IProp GF) (ctx st : GoInterface) (model : Model) (s : σ) (a : α)
     (fs : List (Frame σ)) (p y : Nat) (cache : List ((Nat → Prop) × σ))
-    (entry_ptr entryLoc prev : Loc) (ns : List (Loc × entry × Loc))
+    (entry_ptr ctx_ptr state_ptr model_ptr matching_ptr entryLoc matchLoc prev : Loc)
+    (ns : List (Loc × entry × Loc))
     (ok : Bool) (st' : GoInterface) : IProp GF :=
   iprop(entry_ptr ↦ entryLoc ∗ linked prev ns ∗ rep st s ∗
+    ctx_ptr ↦ ctx ∗ state_ptr ↦ st ∗ model_ptr ↦ model ∗ matching_ptr ↦ matchLoc ∗
     ((⌜ok = true⌝ ∗ ∃ s', rep st' s' ∗
         ⌜M.step s a = some s' ∧
           Inv M h es (⟨y, s, p⟩ :: fs) s' 0
@@ -79,36 +92,45 @@ was opened at: giving the unchanged points-tos back restores the list. `a = o.va
 is the operation `stepCtxCall` is instantiated at. -/
 theorem checkSingle_call_branch
     {σ α : Type} (M : SeqModel σ α) (h : List (Op α)) (es : List Entry)
-    (rep : GoInterface → σ → IProp GF) (f : GoFunc)
+    (rep : GoInterface → σ → IProp GF) (model : Model)
     (ctx st : GoInterface) (s : σ) (a : α)
     (fs : List (Frame σ)) (p y : Nat) (cache : List ((Nat → Prop) × σ)) (o : Op α)
-    (entry_ptr entryLoc matchLoc : Loc) (ve vm : node) (e : entry)
+    (entry_ptr ctx_ptr state_ptr model_ptr matching_ptr entryLoc matchLoc : Loc)
+    (ve vm : node) (e : entry)
     (prev : Loc) (ns : List (Loc × entry × Loc))
     (hcall : e.kind' = false) (hmatch : ve.match' = matchLoc) (hnn : matchLoc ≠ null)
     (hval : ve.value' = e.value')
     (hinv : Inv M h es fs s p cache)
     (hp : (rem es (ids fs))[p]? = some ⟨false, y⟩)
     (ho : h[y]? = some o) (ha : a = o.val) :
-    {{ (stepCtxCall rep M f ∗ rep st s ∗
-        entry_ptr ↦ entryLoc ∗ entryLoc ↦ ve ∗ matchLoc ↦ vm ∗
+    {{ (stepCtxCall rep M model.StepContext' ∗ rep st s ∗
+        ctx_ptr ↦ ctx ∗ state_ptr ↦ st ∗ model_ptr ↦ model ∗
+        entry_ptr ↦ entryLoc ∗ entryLoc ↦ ve ∗
+        matching_ptr ↦ matchLoc ∗ matchLoc ↦ vm ∗
         linkBack entryLoc matchLoc ve vm prev ns : IProp GF) }}
-      (callBranchExpr entry_ptr f ctx st)
+      (callBranchExpr entry_ptr ctx_ptr state_ptr model_ptr matching_ptr)
     {{ (ok : Bool) (st' : GoInterface), RET (PairV #ok #st');
-        callBranchPost M h es rep st s a fs p y cache entry_ptr entryLoc prev ns ok st' }} := by
+        callBranchPost M h es rep ctx st model s a fs p y cache
+          entry_ptr ctx_ptr state_ptr model_ptr matching_ptr entryLoc matchLoc prev ns ok st' }} := by
   have hcall' : e.kind' = false := hcall
   have hnn' : matchLoc ≠ null := hnn
-  wp_start as ⟨#Hstep, Hst, Hep, Hen, Hm, Hback⟩
+  wp_start as ⟨#Hstep, Hst, Hctx, Hstate, Hmodel, Hep, Hen, Hmatching, Hm, Hback⟩
   clear hcall' hnn'
   unfold callBranchExpr
   wp_load
   wp_pures
   wp_load
-  rw [hmatch]
   wp_pures
   wp_load
   wp_pures
   wp_load
   rw [hval]
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
   wp_pures
   wp_apply Hstep $$ %ctx %st %e.value' %vm.value' %s %a [$Hst] as %ok %st' ⟨Hst, Hres⟩
   iunfold linkBack at Hback
@@ -121,6 +143,10 @@ theorem checkSingle_call_branch
   iframe Hep
   iframe Hlinked
   iframe Hst
+  iframe Hctx
+  iframe Hstate
+  iframe Hmodel
+  iframe Hmatching
   icases Hres with (⟨%Hok, %s', Hs', %HstepOk⟩ | ⟨%Hno, %Hnone⟩)
   · ileft
     iframe Hs'

@@ -85,19 +85,23 @@ abbrev checkSingle.spec : Prop :=
 This goal starts at `len(calls) = 0`. -/
 noncomputable def checkSingle_pop_nil_go {α : Sort _} : α := by sorry
 
-/-- The match-non-nil arm from the load of the match node's `value`.
-`checkSingle_call_branch` is `callBranchExpr`: it loads `entry`, `match`, and
-both `value` fields, then calls `f` with `ctx` and `state` already values, and
-it updates `Inv`. This goal has stored `matching` and loaded `ctx`, `state`,
-and the call's `value`. The match node is still inside `linked`, and the loop
-has no `Inv`, so the lemma's call does not apply. -/
+/-- After `StepContext` returns: store `ok` and `newState`, then the cache and
+`lift` (and the refuse path). `checkSingle_call_branch` stops at the call. -/
 noncomputable def checkSingle_call_branch_go {α : Sort _} : α := by sorry
+
+/-- The first entry of an unlifted history, when that entry is a call. -/
+theorem call_at_head {σ α : Type} (_M : SeqModel σ α) (e : entry) (es : List entry)
+    (hcall : e.kind' = false) :
+    (rem (historyOf (e :: es)) (ids ([] : List (Frame σ))))[0]? =
+      some (⟨false, uint.nat e.id'⟩ : Entry) := by
+  simp [ids, rem, historyOf, theoryOf, hcall]
 
 /-- The search. `initCall` steps `model.Init`, the sentinel is linked in front of
 the entries, and a nonempty list enters the loop. `errNil` makes `ctx.Err()`
 nil, so the body continues. An empty entry list returns `true` by
-`checkSingle_epilogue`. The remaining holes are `checkSingle_pop_nil_go` and
-`checkSingle_call_branch_go`. -/
+`checkSingle_epilogue`. The first call uses `inv_init` and
+`checkSingle_call_branch` through `StepContext`. The remaining holes are
+`checkSingle_pop_nil_go` and `checkSingle_call_branch_go`. -/
 theorem checkSingle.wp_proof : checkSingle.spec (GF := GF) (hG := hG) :=
     fun M h rep ctx model hist goes _ dq hes => by
   wp_start as ⟨Hhist, #Hinit, #Hstep, Herr⟩
@@ -242,6 +246,9 @@ theorem checkSingle.wp_proof : checkSingle.spec (GF := GF) (hG := hG) :=
       wp_pures
       wp_store
       wp_pures
+      -- The loop is entered with the model still at `Init` and nothing lifted.
+      have hinv : Inv M h (historyOf goes) [] M.init 0 [] :=
+        inv_init M h (historyOf goes)
       wp_for_core
       wp_pures
       wp_load
@@ -256,7 +263,8 @@ theorem checkSingle.wp_proof : checkSingle.spec (GF := GF) (hG := hG) :=
       wp_load
       wp_pures
       cases ctx
-      · wp_pures
+      · rename_i i
+        wp_pures
         iunfold errNil at Herr
         wp_apply Herr
         by_cases hmatch : hd.2.2 = null
@@ -280,18 +288,69 @@ theorem checkSingle.wp_proof : checkSingle.spec (GF := GF) (hG := hG) :=
           wp_pures
           wp_store
           wp_pures
-          wp_load
-          wp_pures
-          wp_load
-          wp_pures
-          wp_load
-          wp_pures
-          wp_load
-          wp_pures
-          -- `checkSingle_call_branch` needs the match node split out of `linked`
-          -- and an `Inv`. This arm still has the node inside `linked hd.fst rest`,
-          -- and the call is `model.StepContext` loaded from the model, not `callBranchExpr`.
-          exact checkSingle_call_branch_go
+          cases goes
+          · simp only [linkedOk] at hokL
+          · next e es =>
+            simp only [linkedOk] at hokL
+            obtain ⟨heq, hm, _⟩ := hokL
+            have hcall : e.kind' = false := by
+              cases hkind : e.kind'
+              · rfl
+              · have : hd.2.2 = null := by simpa [hkind] using hm
+                exact absurd this hmatch
+            have hm' : hd.2.2 = matchOf e.id' es (rest.map (·.1)) := by
+              simpa [hcall] using hm
+            have hmem : hd.2.2 ∈ rest.map (·.1) := by
+              rw [hm']
+              exact matchOf_mem e.id' es _ (hm'.symm ▸ hmatch)
+            have hbor :
+                linked hd.1 rest ⊢
+                  (∃ vm : node, hd.2.2 ↦ vm ∗ (hd.2.2 ↦ vm -∗ linked hd.1 rest) : IProp GF) :=
+              linked_borrow hd.2.2 hd.1 rest hmem
+            ihave Hbor :
+                (∃ vm : node, hd.2.2 ↦ vm ∗ (hd.2.2 ↦ vm -∗ linked hd.1 rest) : IProp GF) $$ [Hl]
+            · iapply hbor
+              iexact Hl
+            icases Hbor with ⟨%vm, Hm, Hback⟩
+            ihave Hlink : linkBack hd.1 hd.2.2
+                (linkedNode hd.2.1 hd.2.2 (chainHead rest) «$a0_ptr») vm
+                «$a0_ptr» (hd :: rest) $$ [Hback]
+            · unfold linkBack
+              iintro Hv
+              iintro Hm'
+              ispecialize Hback $$ Hm'
+              iapply (linked_cons «$a0_ptr» hd.1 hd.2.1 hd.2.2 rest).mpr
+              iframe Hv Hback
+            have hy : uint.nat e.id' < h.length := by
+              have hmemE : (⟨false, uint.nat e.id'⟩ : Entry) ∈ historyOf (e :: es) := by
+                simp [historyOf, theoryOf, hcall]
+              exact (hes.2.1 _).mp hmemE
+            have ho : h[uint.nat e.id']? = some (h[uint.nat e.id']'hy) :=
+              List.getElem?_eq_getElem hy
+            have hp : (rem (historyOf (e :: es)) (ids ([] : List (Frame _))))[0]? =
+                some (⟨false, uint.nat e.id'⟩ : Entry) :=
+              call_at_head M e es hcall
+            have hval : (linkedNode hd.2.1 hd.2.2 (chainHead rest) «$a0_ptr»).value' =
+                e.value' := by simp [linkedNode, heq]
+            have hmatchv : (linkedNode hd.2.1 hd.2.2 (chainHead rest) «$a0_ptr»).match' =
+                hd.2.2 := by simp [linkedNode]
+            wp_apply (checkSingle_call_branch (M := M) (h := h) (es := historyOf (e :: es))
+                (rep := rep) (model := model) (ctx := GoInterface.ok i) (st := sv0)
+                (s := M.init) (a := (h[uint.nat e.id']'hy).val)
+                (fs := ([] : List (Frame _))) (p := 0) (y := uint.nat e.id')
+                (cache := ([] : List ((Nat → Prop) × _)))
+                (o := h[uint.nat e.id']'hy)
+                (entry_ptr := entry_ptr) (ctx_ptr := ctx_ptr) (state_ptr := state_ptr)
+                (model_ptr := model_ptr) (matching_ptr := matching_ptr)
+                (entryLoc := hd.1) (matchLoc := hd.2.2)
+                (ve := linkedNode hd.2.1 hd.2.2 (chainHead rest) «$a0_ptr») (vm := vm)
+                (e := e) (prev := «$a0_ptr») (ns := hd :: rest)
+                hcall hmatchv hmatch hval hinv hp ho rfl)
+              $$ [Hsv0 ctx state model entry Hhead' Hmatching Hm Hlink]
+              as %ok %st' Hpost
+            · iframe
+              iexact Hstep
+            exact checkSingle_call_branch_go
       · iunfold errNil at Herr
         iexfalso
         iexact Herr
