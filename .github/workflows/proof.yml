@@ -1,0 +1,39 @@
+name: Proof
+
+on:
+  pull_request:
+    paths:
+      - 'proof/**'
+      - '.github/workflows/proof.yml'
+  push:
+    paths:
+      - 'proof/**'
+      - '.github/workflows/proof.yml'
+
+jobs:
+  lake:
+    name: lake build PorcupineProof
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install elan
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Install GMP
+        run: sudo apt-get update && sudo apt-get install -y libgmp-dev
+      - name: Cache Lake build
+        uses: actions/cache@v4
+        with:
+          path: |
+            proof/.lake
+            ~/.elan/toolchains
+          key: porcupine-proof-41f5d8c-${{ hashFiles('proof/lakefile.toml', 'proof/lake-manifest.json', 'proof/lean-toolchain') }}
+          restore-keys: |
+            porcupine-proof-41f5d8c-
+      - name: Build
+        working-directory: proof
+        run: lake build PorcupineProof
+        env:
+          LEAN_NUM_THREADS: "2"
