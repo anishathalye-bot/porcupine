@@ -166,6 +166,89 @@ theorem convertEntries.wp_proof : convertEntries.spec (GF := GF) (hG := hG) :=
     iapply HΦ
     iframe
 
+/-- The id assigned to `id`, and the map and next fresh id afterwards. -/
+def renumberStep (seen : List (w64 × w64)) (next : Nat) (id : w64) :
+    w64 × List (w64 × w64) × Nat :=
+  match seen.find? (fun p => p.1 = id) with
+  | some (_, r) => (r, seen, next)
+  | none => (W64 next, (id, W64 next) :: seen, next + 1)
+
+/-- `renumber` on a list of events, threading the id map from the left. -/
+def renumberGo [GooseExts] : List Event → List (w64 × w64) → Nat → List Event
+  | [], _, _ => []
+  | e :: rest, seen, n =>
+    let (r, seen, n) := renumberStep seen n e.Id'
+    { e with Id' := r } :: renumberGo rest seen n
+
+def renumbered [GooseExts] (evs : List Event) : List Event :=
+  renumberGo evs [] 0
+
+/-- `renumber` gives the first occurrence of each id a fresh id and reuses it later.
+Other fields are unchanged. -/
+abbrev renumber.spec : Prop :=
+  ∀ (sl : GoSlice) (evs : List Event) (dq : DFrac),
+    evs.length < 2 ^ 63 →
+    {{ (sl ↦*{dq} evs : IProp GF) }}
+      (App (Val (@! renumber)) (Val #sl))
+    {{ (out : GoSlice), RET #out; sl ↦*{dq} evs ∗ ownSlice out (renumbered evs) (DFrac.own 1) }}
+
+theorem renumber.wp_proof : renumber.spec (GF := GF) (hG := hG) :=
+    fun sl evs dq hlen => by
+  wp_start as Hev
+  ihave %Hlen := ownSlice_len _ _ _ $$ Hev
+  wp_auto
+  wp_apply (wp_map_make1 (K := w64) (V := w64) go.int go.int) as %mref Hm
+  have hnil : (zero_val GoSlice : GoSlice) = slice.nil := rfl
+  rw [hnil] at *
+  ihave Hnil : ((slice.nil : GoSlice) ↦* ([] : List Event) : IProp GF) $$ []
+  · iapply ownSlice_nil
+  ihave Hcap0 : (ownSliceCap Event slice.nil (DFrac.own 1) : IProp GF) $$ []
+  · iapply ownSliceCap_nil
+  ihave HI : (∃ (idx next : w64) (out : GoSlice) (es : List Event) (gm : GMap w64 w64)
+      (v : Event),
+      "i" ∷ i_ptr ↦ idx ∗
+      "id" ∷ id_ptr ↦ next ∗
+      "e" ∷ e_ptr ↦ out ∗
+      "Hes" ∷ out ↦* es ∗
+      "Hcap" ∷ ownSliceCap Event out (DFrac.own 1) ∗
+      "Hm" ∷ mref ↦$ gm ∗
+      "v" ∷ v_ptr ↦ v ∗
+      "%Hi" ∷ ⌜es = renumbered (evs.take (sint.nat idx)) ∧ 0 ≤ sint.Z idx ∧
+        sint.Z idx ≤ sint.Z sl.len⌝ : IProp GF) $$ [i id e Hnil Hcap0 Hm v]
+  · iexists (W64 0), (W64 0), slice.nil, [], (∅ : GMap w64 w64), _
+    iframe
+    ipureintro
+    refine ⟨?_, by word, by word⟩
+    rw [show sint.nat (W64 0) = 0 by rfl, List.take_zero, renumbered, renumberGo]
+  wp_for HI
+  wp_if_destruct
+  · sorry
+  · have hi : sint.nat idx = evs.length := by rw [Hlen.1]; word
+    rw [Hi.1, hi, List.take_length]
+    iapply HΦ
+    iframe
+
+def rawPair [GooseExts] (i : Nat) (op : Operation) : List entry :=
+  [entry.mk false op.Input' (W64 i) op.Call' op.ClientId' op.Metadata',
+   entry.mk true op.Output' (W64 i) op.Return' op.ClientId' op.Metadata']
+
+/-- Call then return for each operation, in order, before `sort.Sort`. -/
+def rawEntries [GooseExts] (ops : List Operation) : List entry :=
+  (ops.zipIdx).flatMap fun (op, i) => rawPair i op
+
+/-- `makeEntries` returns those pairs sorted by time, calls before returns.
+The sort is not proved. -/
+abbrev makeEntries.spec : Prop :=
+  ∀ (sl : GoSlice) (ops : List Operation) (dq : DFrac),
+    ops.length < 2 ^ 62 →
+    {{ (sl ↦*{dq} ops : IProp GF) }}
+      (App (Val (@! makeEntries)) (Val #sl))
+    {{ (out : GoSlice) (es : List entry), RET #out;
+        sl ↦*{dq} ops ∗ out ↦* es ∗ ⌜es.Perm (rawEntries ops)⌝ }}
+
+theorem makeEntries.wp_proof : makeEntries.spec (GF := GF) (hG := hG) := by
+  sorry
+
 /-- `fillDefault` returns `m` when none of the closures it may replace is nil. -/
 abbrev fillDefault_kept.spec : Prop :=
   ∀ (m : Model),
