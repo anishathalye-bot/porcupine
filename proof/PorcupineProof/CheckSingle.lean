@@ -16,6 +16,8 @@ public import PorcupineProof.Link
 public import PorcupineProof.CacheWp
 public import PorcupineProof.ListWp
 public import PorcupineProof.BitsetWp
+public import PorcupineProof.CheckSingle.Epilogue
+public import PorcupineProof.CheckSingle.PopNil
 public import PorcupineProof.Code.github_com.anishathalye.porcupine
 public import Perennial.Golang.Defn
 public import Perennial.Golang.Theory
@@ -92,12 +94,27 @@ abbrev checkSingle.spec : Prop :=
     {{ (b : Bool) (lin : GoSlice), RET (PairV #b #lin);
         hist ↦*{dq} goes ∗ ⌜b = true ↔ Linearizable M h⌝ }}
 
+/-- The Go continuation after the sentinel is linked onto a nil list.
+`checkSingle_epilogue` is the pure `true ↔ Linearizable` fact and needs `Inv`.
+This goal is still the rest of `checkSingle` after `insertBefore`. -/
+noncomputable def checkSingle_empty_epilogue_go {α : Sort _} : α := by sorry
+
+/-- The match-nil arm of the search loop. `checkSingle_pop_nil` and
+`checkSingle_pop_nil_mid` are `unlift` on a fixed five- or six-node list.
+This goal starts at `len(calls) = 0`. -/
+noncomputable def checkSingle_pop_nil_go {α : Sort _} : α := by sorry
+
+/-- The match-non-nil arm after the head node is opened.
+`checkSingle_call_branch` is only `callBranchExpr` (the field loads and
+`StepContext`). This goal is the rest of that arm. The lemma imports this
+file, so the loop cannot import it. -/
+noncomputable def checkSingle_call_branch_go {α : Sort _} : α := by sorry
+
 /-- The search. `initCall` steps `model.Init`, the sentinel is linked in front of
 the entries, and a nonempty list enters the loop. `errNil` makes `ctx.Err()`
-nil, so the body continues. The `sorry`s are the empty-history epilogue, a
-return (`match` nil, the pop), and the call whose `StepContext` arguments are
-not all values yet. `lift` and `unlift` are the pointer updates a push or pop
-would make. The pure exits are `checkSingle_exit_iff`. -/
+nil, so the body continues. The remaining holes are
+`checkSingle_empty_epilogue_go`, `checkSingle_pop_nil_go`, and
+`checkSingle_call_branch_go`. -/
 theorem checkSingle.wp_proof : checkSingle.spec (GF := GF) (hG := hG) :=
     fun _ _ _ ctx model hist goes _ dq _ => by
   wp_start as ⟨Hhist, #Hinit, #Hstep, Herr⟩
@@ -134,7 +151,11 @@ theorem checkSingle.wp_proof : checkSingle.spec (GF := GF) (hG := hG) :=
     iintro Hpost
     icases Hpost with (Hleft | Hright)
     · icases Hleft with ⟨%_, Hsent⟩
-      sorry
+      -- `checkSingle_epilogue` is the pure `true ↔ Linearizable` fact. It needs
+      -- `Inv`, and this goal is still the Go continuation after `insertBefore`
+      -- of the sentinel onto a nil list. `linkedOk_nil` is the part that matches.
+      have hgoes : goes = [] := linkedOk_nil hokL rfl
+      exact checkSingle_empty_epilogue_go
     · icases Hright with ⟨Hsent, Hbad⟩
       ihave %Hc := typedPointsto_not_null _ _ _ $$ Hbad
       exact absurd rfl Hc
@@ -184,15 +205,20 @@ theorem checkSingle.wp_proof : checkSingle.spec (GF := GF) (hG := hG) :=
         wp_apply Herr
         by_cases hmatch : hd.2.2 = null
         · simp only [hmatch]
-          sorry
+          -- `checkSingle_pop_nil` and `checkSingle_pop_nil_mid` are `unlift` on a
+          -- fixed five- or six-node list. This goal is the match-nil arm of the
+          -- search loop, which starts at `len(calls) = 0`, not at `unlift`.
+          exact checkSingle_pop_nil_go
         · simp only [hmatch, decide_eq_false hmatch, Bool.not_false, ite_true]
           wp_pures
           ihave Hhead' : iprop(hd.1 ↦ linkedNode hd.2.1 hd.2.2 (chainHead rest) «$a0_ptr») $$ [Hhead]
           · iapply (head_prev_upd hd.1 hd.2.1 hd.2.2 (chainHead rest) null «$a0_ptr»).mp
             iexact Hhead
-          -- The match node's `value` is still a field load. `stepCtxCall` applies once
-          -- that load is a value; the skip (`ok = false`) is the right disjunct.
-          sorry
+          -- `checkSingle_call_branch` is `callBranchExpr`: the `entry` load, the
+          -- `match` and `value` field loads, then `StepContext`. This goal is the
+          -- rest of that arm (allocate `matching`, the cache, `lift`, the loop
+          -- post). The lemma also imports this file, so the loop cannot import it.
+          exact checkSingle_call_branch_go
       · iunfold errNil at Herr
         iexfalso
         iexact Herr

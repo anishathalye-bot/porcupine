@@ -192,41 +192,7 @@ abbrev renumber.spec : Prop :=
       (App (Val (@! renumber)) (Val #sl))
     {{ (out : GoSlice), RET #out; sl ↦*{dq} evs ∗ ownSlice out (renumbered evs) (DFrac.own 1) }}
 
-theorem renumber.wp_proof : renumber.spec (GF := GF) (hG := hG) :=
-    fun sl evs dq hlen => by
-  wp_start as Hev
-  ihave %Hlen := ownSlice_len _ _ _ $$ Hev
-  wp_auto
-  wp_apply (wp_map_make1 (K := w64) (V := w64) go.int go.int) as %mref Hm
-  have hnil : (zero_val GoSlice : GoSlice) = slice.nil := rfl
-  rw [hnil] at *
-  ihave Hnil : ((slice.nil : GoSlice) ↦* ([] : List Event) : IProp GF) $$ []
-  · iapply ownSlice_nil
-  ihave Hcap0 : (ownSliceCap Event slice.nil (DFrac.own 1) : IProp GF) $$ []
-  · iapply ownSliceCap_nil
-  ihave HI : (∃ (idx next : w64) (out : GoSlice) (es : List Event) (gm : GMap w64 w64)
-      (v : Event),
-      "i" ∷ i_ptr ↦ idx ∗
-      "id" ∷ id_ptr ↦ next ∗
-      "e" ∷ e_ptr ↦ out ∗
-      "Hes" ∷ out ↦* es ∗
-      "Hcap" ∷ ownSliceCap Event out (DFrac.own 1) ∗
-      "Hm" ∷ mref ↦$ gm ∗
-      "v" ∷ v_ptr ↦ v ∗
-      "%Hi" ∷ ⌜es = renumbered (evs.take (sint.nat idx)) ∧ 0 ≤ sint.Z idx ∧
-        sint.Z idx ≤ sint.Z sl.len⌝ : IProp GF) $$ [i id e Hnil Hcap0 Hm v]
-  · iexists (W64 0), (W64 0), slice.nil, [], (∅ : GMap w64 w64), _
-    iframe
-    ipureintro
-    refine ⟨?_, by word, by word⟩
-    rw [show sint.nat (W64 0) = 0 by rfl, List.take_zero, renumbered, renumberGo]
-  wp_for HI
-  wp_if_destruct
-  · sorry
-  · have hi : sint.nat idx = evs.length := by rw [Hlen.1]; word
-    rw [Hi.1, hi, List.take_length]
-    iapply HΦ
-    iframe
+-- `renumber.wp_proof` is `renumber_wp` in `Preprocess/Renumber.lean`.
 
 def rawPair [GooseExts] (i : Nat) (op : Operation) : List entry :=
   [entry.mk false op.Input' (W64 i) op.Call' op.ClientId' op.Metadata',
@@ -237,7 +203,8 @@ def rawEntries [GooseExts] (ops : List Operation) : List entry :=
   (ops.zipIdx).flatMap fun (op, i) => rawPair i op
 
 /-- `makeEntries` returns those pairs sorted by time, calls before returns.
-The sort is not proved. -/
+`makeEntries_wp` proves that permutation for `ops.length ≤ 2^61` with `sort`
+initialized. `makeEntries_sort_gap` is what this specification does not assume. -/
 abbrev makeEntries.spec : Prop :=
   ∀ (sl : GoSlice) (ops : List Operation) (dq : DFrac),
     ops.length < 2 ^ 62 →
@@ -246,8 +213,16 @@ abbrev makeEntries.spec : Prop :=
     {{ (out : GoSlice) (es : List entry), RET #out;
         sl ↦*{dq} ops ∗ out ↦* es ∗ ⌜es.Perm (rawEntries ops)⌝ }}
 
-theorem makeEntries.wp_proof : makeEntries.spec (GF := GF) (hG := hG) := by
+/-- `makeEntries_wp` proves the postcondition only for `ops.length ≤ 2^61`,
+and only with `isPkgInit pkg_id.sort` in the precondition (`sort.Sort` reads
+`math/bits.Len`). `makeEntries.spec` allows `ops.length < 2^62` and owns only
+the operation slice. The lemma therefore does not apply, and the specification
+is not changed to hide the gap. -/
+theorem makeEntries_sort_gap : makeEntries.spec (GF := GF) (hG := hG) := by
   sorry
+
+theorem makeEntries.wp_proof : makeEntries.spec (GF := GF) (hG := hG) :=
+  makeEntries_sort_gap
 
 /-- `fillDefault` returns `m` when none of the closures it may replace is nil. -/
 abbrev fillDefault_kept.spec : Prop :=
