@@ -16,6 +16,8 @@ public import PorcupineProof.Link
 public import PorcupineProof.CacheWp
 public import PorcupineProof.ListWp
 public import PorcupineProof.BitsetWp
+public import PorcupineProof.CheckSingle.StepCtx
+public import PorcupineProof.CheckSingle.CallBranch
 public import PorcupineProof.CheckSingle.Epilogue
 public import PorcupineProof.CheckSingle.PopNil
 public import PorcupineProof.Code.github_com.anishathalye.porcupine
@@ -53,22 +55,6 @@ instance initCall_persistent (rep : GoInterface → σ → IProp GF) (f : GoFunc
   unfold initCall
   infer_instance
 
-/-- `StepContext(ctx, state, input, output)`. A `true` result is a real step of `M`
-(`M.step s a = some _`); a `false` result is a refusal (`none`). The model's Go is not verified. -/
-abbrev stepCtxCall (rep : GoInterface → σ → IProp GF) (M : SeqModel σ α) (f : GoFunc) : IProp GF :=
-  iprop(∀ (c st inp out : GoInterface) (s : σ) (a : α),
-    {{ (rep st s : IProp GF) }}
-      (App (App (App (App (Val #f) (Val #c)) (Val #st)) (Val #inp)) (Val #out))
-    {{ (ok : Bool) (st' : GoInterface), RET (PairV #ok #st');
-        rep st s ∗
-          ((⌜ok = true⌝ ∗ ∃ s', rep st' s' ∗ ⌜M.step s a = some s'⌝) ∨
-            (⌜ok = false⌝ ∗ ⌜M.step s a = none⌝)) }})
-
-instance stepCtxCall_persistent (rep : GoInterface → σ → IProp GF) (M : SeqModel σ α) (f : GoFunc) :
-    Persistent (stepCtxCall rep M f) := by
-  unfold stepCtxCall
-  infer_instance
-
 /-- `ctx.Err()` returns a nil error, so this iteration is not the timeout exit.
 The context's Go is not verified. -/
 def errNil : GoInterface → IProp GF
@@ -94,29 +80,26 @@ abbrev checkSingle.spec : Prop :=
     {{ (b : Bool) (lin : GoSlice), RET (PairV #b #lin);
         hist ↦*{dq} goes ∗ ⌜b = true ↔ Linearizable M h⌝ }}
 
-/-- The Go continuation after the sentinel is linked onto a nil list.
-`checkSingle_epilogue` is the pure `true ↔ Linearizable` fact and needs `Inv`.
-This goal is still the rest of `checkSingle` after `insertBefore`. -/
-noncomputable def checkSingle_empty_epilogue_go {α : Sort _} : α := by sorry
-
 /-- The match-nil arm of the search loop. `checkSingle_pop_nil` and
 `checkSingle_pop_nil_mid` are `unlift` on a fixed five- or six-node list.
 This goal starts at `len(calls) = 0`. -/
 noncomputable def checkSingle_pop_nil_go {α : Sort _} : α := by sorry
 
-/-- The match-non-nil arm after the head node is opened.
-`checkSingle_call_branch` is only `callBranchExpr` (the field loads and
-`StepContext`). This goal is the rest of that arm. The lemma imports this
-file, so the loop cannot import it. -/
+/-- The match-non-nil arm from the load of the match node's `value`.
+`checkSingle_call_branch` is `callBranchExpr`: it loads `entry`, `match`, and
+both `value` fields, then calls `f` with `ctx` and `state` already values, and
+it updates `Inv`. This goal has stored `matching` and loaded `ctx`, `state`,
+and the call's `value`. The match node is still inside `linked`, and the loop
+has no `Inv`, so the lemma's call does not apply. -/
 noncomputable def checkSingle_call_branch_go {α : Sort _} : α := by sorry
 
 /-- The search. `initCall` steps `model.Init`, the sentinel is linked in front of
 the entries, and a nonempty list enters the loop. `errNil` makes `ctx.Err()`
-nil, so the body continues. The remaining holes are
-`checkSingle_empty_epilogue_go`, `checkSingle_pop_nil_go`, and
+nil, so the body continues. An empty entry list returns `true` by
+`checkSingle_epilogue`. The remaining holes are `checkSingle_pop_nil_go` and
 `checkSingle_call_branch_go`. -/
 theorem checkSingle.wp_proof : checkSingle.spec (GF := GF) (hG := hG) :=
-    fun _ _ _ ctx model hist goes _ dq _ => by
+    fun M h rep ctx model hist goes _ dq hes => by
   wp_start as ⟨Hhist, #Hinit, #Hstep, Herr⟩
   wp_auto
   wp_apply (makeLinkedEntries.wp_proof (GF := GF) (hG := hG) hist goes dq) $$ [Hhist]
@@ -151,11 +134,84 @@ theorem checkSingle.wp_proof : checkSingle.spec (GF := GF) (hG := hG) :=
     iintro Hpost
     icases Hpost with (Hleft | Hright)
     · icases Hleft with ⟨%_, Hsent⟩
-      -- `checkSingle_epilogue` is the pure `true ↔ Linearizable` fact. It needs
-      -- `Inv`, and this goal is still the Go continuation after `insertBefore`
-      -- of the sentinel onto a nil list. `linkedOk_nil` is the part that matches.
+      -- The sentinel's `next` is nil, so the search loop does not run. `n` and
+      -- `calls` are empty, so the success epilogue does not run either. `inv_init`
+      -- is `Inv` for that empty list, and `checkSingle_epilogue` is the post.
       have hgoes : goes = [] := linkedOk_nil hokL rfl
-      exact checkSingle_empty_epilogue_go
+      rw [exceptionDo_unseal]; dsimp [exceptionDoDef]
+      wp_pures
+      rw [show zero_val Loc = (null : Loc) by with_unfolding_all rfl]
+      wp_alloc headEntry_ptr as Hhe
+      wp_pures
+      wp_store
+      wp_pures
+      wp_for_core
+      wp_pures
+      wp_load
+      wp_pures
+      wp_load
+      wp_pures
+      have hne : (#false : val) ≠ #true :=
+        fun hneq => absurd (GoGlobalContext.intoVal_inj_bool hneq) (by decide)
+      simp only [_root_.decide_eq_false hne, Bool.false_eq_true, ite_false]
+      simp only [show decide True = true by rfl, ite_true]
+      wp_pures
+      wp_load
+      wp_pures
+      wp_apply (wp_slice_make2 (V := w64) (st := go.GoType.SliceType go.int) (t := go.int) (0 : w64))
+          as %seqsl ⟨Hseq, Hseqcap⟩
+      · ipureintro
+        word
+      wp_pures
+      wp_for_core
+      wp_pures
+      rw [show zero_val GoSlice = slice.nil from rfl]
+      wp_pures
+      wp_load
+      wp_pures
+      simp only [_root_.decide_eq_false hne, Bool.false_eq_true, ite_false]
+      simp only [show decide True = true by rfl, ite_true]
+      wp_pures
+      have hlen0 : hist.len = 0 := by
+        have h1 := Hlen.1
+        simp only [hgoes, List.length_nil] at h1
+        have h2 := Hlen.2
+        word
+      wp_pures
+      rw [show zero_val w64 = (W64 0) by with_unfolding_all rfl]
+      wp_alloc iFill_ptr as HiFill
+      wp_pures
+      wp_store
+      wp_pures
+      wp_for_core
+      wp_pures
+      wp_load
+      wp_pures
+      wp_load
+      wp_pures
+      simp only [hlen0]
+      rw [show BitVec.sdiv (0 : BitVec 64) (2#64) = (0 : BitVec 64) by decide]
+      simp only [show decide (sint.Z (0#64) < sint.Z (0 : BitVec 64)) = false by decide +revert]
+      simp only [_root_.decide_eq_false hne, Bool.false_eq_true, ite_false]
+      simp only [show decide True = true by rfl, ite_true]
+      wp_pures
+      wp_load
+      wp_pures
+      wp_store
+      wp_pures
+      wp_store
+      wp_pures
+      rw [returnVal_unseal]
+      simp only [returnValDef]
+      wp_pures
+      wp_load
+      wp_pures
+      wp_load
+      wp_pures
+      iapply HΦ
+      iframe Hhist
+      ipureintro
+      exact checkSingle_epilogue hes hokL rfl hnn (inv_init M h (historyOf goes))
     · icases Hright with ⟨Hsent, Hbad⟩
       ihave %Hc := typedPointsto_not_null _ _ _ $$ Hbad
       exact absurd rfl Hc
@@ -214,10 +270,27 @@ theorem checkSingle.wp_proof : checkSingle.spec (GF := GF) (hG := hG) :=
           ihave Hhead' : iprop(hd.1 ↦ linkedNode hd.2.1 hd.2.2 (chainHead rest) «$a0_ptr») $$ [Hhead]
           · iapply (head_prev_upd hd.1 hd.2.1 hd.2.2 (chainHead rest) null «$a0_ptr»).mp
             iexact Hhead
-          -- `checkSingle_call_branch` is `callBranchExpr`: the `entry` load, the
-          -- `match` and `value` field loads, then `StepContext`. This goal is the
-          -- rest of that arm (allocate `matching`, the cache, `lift`, the loop
-          -- post). The lemma also imports this file, so the loop cannot import it.
+          wp_load
+          wp_pures
+          wp_load
+          simp only [linkedNode]
+          wp_pures
+          rw [show zero_val Loc = (null : Loc) by with_unfolding_all rfl]
+          wp_alloc matching_ptr as Hmatching
+          wp_pures
+          wp_store
+          wp_pures
+          wp_load
+          wp_pures
+          wp_load
+          wp_pures
+          wp_load
+          wp_pures
+          wp_load
+          wp_pures
+          -- `checkSingle_call_branch` needs the match node split out of `linked`
+          -- and an `Inv`. This arm still has the node inside `linked hd.fst rest`,
+          -- and the call is `model.StepContext` loaded from the model, not `callBranchExpr`.
           exact checkSingle_call_branch_go
       · iunfold errNil at Herr
         iexfalso

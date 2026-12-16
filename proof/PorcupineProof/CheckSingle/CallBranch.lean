@@ -9,8 +9,14 @@ read, so the wand that opened `linked` puts them back, and `Inv` moves by
 -/
 module
 
-public import PorcupineProof.CheckSingle
+public import PorcupineProof.CheckSingle.StepCtx
+public import PorcupineProof.ListWp
 public import PorcupineProof.Theory.Linearizability
+public import PorcupineProof.Code.github_com.anishathalye.porcupine
+public import PorcupineProof.GeneratedProof.github_com.anishathalye.porcupine
+public import Perennial.Golang.Defn
+public import Perennial.Golang.Theory
+public import Perennial.Golang.Theory.Auto
 
 @[expose] public section
 
