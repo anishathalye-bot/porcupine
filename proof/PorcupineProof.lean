@@ -6,6 +6,7 @@ public import PorcupineProof.BitsetWp
 public import PorcupineProof.CacheWp
 public import PorcupineProof.ListWp
 public import PorcupineProof.Preprocess
+public import PorcupineProof.Preprocess.MakeEntries
 public import PorcupineProof.Theory.Soundness
 public import PorcupineProof.Bridge
 public import PorcupineProof.Link
