@@ -85,8 +85,8 @@ abbrev checkSingle.spec : Prop :=
 This goal starts at `len(calls) = 0`. -/
 noncomputable def checkSingle_pop_nil_go {α : Sort _} : α := by sorry
 
-/-- After `StepContext` returns: store `ok` and `newState`, then the cache and
-`lift` (and the refuse path). `checkSingle_call_branch` stops at the call. -/
+/-- After the second `ctx.Err`: the `if ok` cache update and `lift`, and the
+refuse path. The stores of `ok` and `newState` and the error check are proved. -/
 noncomputable def checkSingle_call_branch_go {α : Sort _} : α := by sorry
 
 /-- The first entry of an unlifted history, when that entry is a call. -/
@@ -100,7 +100,8 @@ theorem call_at_head {σ α : Type} (_M : SeqModel σ α) (e : entry) (es : List
 the entries, and a nonempty list enters the loop. `errNil` makes `ctx.Err()`
 nil, so the body continues. An empty entry list returns `true` by
 `checkSingle_epilogue`. The first call uses `inv_init` and
-`checkSingle_call_branch` through `StepContext`. The remaining holes are
+`checkSingle_call_branch` through `StepContext`, then stores `ok` and
+`newState` and sees a nil `ctx.Err`. The remaining holes are
 `checkSingle_pop_nil_go` and `checkSingle_call_branch_go`. -/
 theorem checkSingle.wp_proof : checkSingle.spec (GF := GF) (hG := hG) :=
     fun M h rep ctx model hist goes _ dq hes => by
@@ -266,7 +267,12 @@ theorem checkSingle.wp_proof : checkSingle.spec (GF := GF) (hG := hG) :=
       · rename_i i
         wp_pures
         iunfold errNil at Herr
-        wp_apply Herr
+        ihave #HerrKeep :
+            ({{ (True : IProp GF) }}
+              (App (Val #(methods i.ty go!"Err" i.v)) (Val #()))
+              {{ RET #(GoInterface.nil); True }}) $$ [Herr]
+        · iexact Herr
+        wp_apply HerrKeep
         by_cases hmatch : hd.2.2 = null
         · simp only [hmatch]
           -- `checkSingle_pop_nil` and `checkSingle_pop_nil_mid` are `unlift` on a
@@ -347,9 +353,26 @@ theorem checkSingle.wp_proof : checkSingle.spec (GF := GF) (hG := hG) :=
                 (e := e) (prev := «$a0_ptr») (ns := hd :: rest)
                 hcall hmatchv hmatch hval hinv hp ho rfl)
               $$ [Hsv0 ctx state model entry Hhead' Hmatching Hm Hlink]
-              as %ok %st' Hpost
             · iframe
               iexact Hstep
+            iintro %ok %st' Hpost
+            wp_pures
+            wp_alloc newState_ptr as Hnew
+            wp_pures
+            rw [show (zero_val Bool) = false by with_unfolding_all rfl]
+            wp_alloc ok_ptr as Hok
+            wp_pures
+            wp_store
+            wp_pures
+            wp_store
+            wp_pures
+            iunfold callBranchPost at Hpost
+            icases Hpost with ⟨Hep, Hlinked, Hold, Hctx, Hstate, Hmodel, Hmatching, Hres⟩
+            wp_load
+            wp_pures
+            wp_apply HerrKeep
+            -- `ok` and `newState` are stored, and `ctx.Err` is nil again.
+            -- The `if ok` arm is the cache and `lift`.
             exact checkSingle_call_branch_go
       · iunfold errNil at Herr
         iexfalso
