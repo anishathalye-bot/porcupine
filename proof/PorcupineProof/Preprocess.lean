@@ -213,11 +213,14 @@ abbrev makeEntries.spec : Prop :=
     {{ (out : GoSlice) (es : List entry), RET #out;
         sl ↦*{dq} ops ∗ out ↦* es ∗ ⌜es.Perm (rawEntries ops)⌝ }}
 
-/-- `makeEntries_wp` proves the postcondition only for `ops.length ≤ 2^61`,
-and only with `isPkgInit pkg_id.sort` in the precondition (`sort.Sort` reads
-`math/bits.Len`). `makeEntries.spec` allows `ops.length < 2^62` and owns only
-the operation slice. The lemma therefore does not apply, and the specification
-is not changed to hide the gap. -/
+/-- `makeEntries_wp` proves a permutation for `ops.length ≤ 2^61` with
+`isPkgInit pkg_id.sort`. This specification is still `ops.length < 2^62`, the
+slice alone, and that permutation. Holt's spec is `HistOk` (`length < 2^60`
+and `call ≤ return`), `isPkgInit` of the porcupine package, and post
+`EntriesFor`. Switching to that post needs `entriesFor_of_sorted`: the port
+stopped on `W64` id arithmetic (`n + 1 + k` versus `n + (k + 1)` inside
+`BitVec.ofInt`) and on `timeOf`. Porcupine also has `PkgInfo` but no
+`IsPkgInit` instance yet, so the spec is not changed. -/
 theorem makeEntries_sort_gap : makeEntries.spec (GF := GF) (hG := hG) := by
   sorry
 

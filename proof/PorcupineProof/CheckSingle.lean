@@ -80,20 +80,24 @@ abbrev checkSingle.spec : Prop :=
     {{ (b : Bool) (lin : GoSlice), RET (PairV #b #lin);
         hist ↦*{dq} goes ∗ ⌜b = true ↔ Linearizable M h⌝ }}
 
-/-- The match-nil arm of the search loop. `checkSingle_pop_nil` and
-`checkSingle_pop_nil_mid` are `unlift` on a fixed five- or six-node list.
-This goal starts at `len(calls) = 0`. -/
+/-- The match-nil arm, at `len(calls) = 0`. Holt's arm is the empty-stack exit,
+then pop, `bitset.clear`, `unlift` of the whole list (`nodesOwn`), and
+`entry = entry.next`. `checkSingle_pop_nil` and `checkSingle_pop_nil_mid` are
+only `unlift` on a fixed five- or six-node list, and this body is still the
+first node, so that arm does not apply. -/
 noncomputable def checkSingle_pop_nil_go {α : Sort _} : α := by sorry
 
-/-- The `if ok` arm: `bitset.set`, then the cache and `lift`. `cacheKey` expects
-`modelHash` and a value call `cacheKey #m #lin #st`; this goal starts at
-`bitset.set` and loads those arguments from pointers. `lift_end` and `lift_mid`
-are fixed five- and six-node lists. -/
+/-- The `if ok` arm. It starts at `bitset.set`, then `cacheKey` and `lift`.
+Holt's `cacheKey` needs `isModelFilled` (`modelHash` / `equalCall`) and is the
+value call `cacheKey #m #lin #st`; this spec has only `initCall`, `stepCtxCall`,
+and `errNil`, and the generated call loads those arguments from pointers.
+`lift_end` and `lift_mid` are fixed five- and six-node lists. Holt's `lift` is
+`nodesOwn` on the whole list, which is not this `linked` list. -/
 noncomputable def checkSingle_call_branch_go {α : Sort _} : α := by sorry
 
-/-- A loop iteration whose cursor is not the first node. The body is proved
-for the first node; later cursors are re-established by the invariant but not
-stepped. -/
+/-- A cursor past the first node. Holt's body reads whatever `curLoc p` is and
+re-establishes `searchInv` at that `p`. This body opens the concrete head `hd`
+from before the loop (`p = 0` only), so `p.succ` cannot reuse it. -/
 noncomputable def checkSingle_later_go {α : Sort _} : α := by sorry
 
 /-- The first entry of an unlifted history, when that entry is a call. -/
