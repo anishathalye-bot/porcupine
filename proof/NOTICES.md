@@ -29,6 +29,11 @@ commit, `byTime__Len.lean`, `byTime__Less.lean`, `byTime__Swap.lean`,
 strict weak order. The theorem proved here is only that the result is a
 permutation of the call/return pairs.
 
+The `checkSingle` loop cursor follows `searchInv` in that commit's
+`Search.lean`: `entry` points at the node of an abstract position `p`, and a
+refusal re-establishes the invariant at `p + 1`. The representation is this
+tree's linked list, not Holt's `nodesOwn`.
+
 Copyright (c) 2026 Upamanyu Sharma
 
 MIT license, as in that repository's `LICENSE`.

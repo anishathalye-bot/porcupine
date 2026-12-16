@@ -91,9 +91,10 @@ noncomputable def checkSingle_pop_nil_go {α : Sort _} : α := by sorry
 are fixed five- and six-node lists. -/
 noncomputable def checkSingle_call_branch_go {α : Sort _} : α := by sorry
 
-/-- After a refused step, `entry = entry.next` is stored. The loop body must
-restore the invariant `wp_for_core` captured, which still has the old `entry`. -/
-noncomputable def checkSingle_call_refuse_go {α : Sort _} : α := by sorry
+/-- A loop iteration whose cursor is not the first node. The body is proved
+for the first node; later cursors are re-established by the invariant but not
+stepped. -/
+noncomputable def checkSingle_later_go {α : Sort _} : α := by sorry
 
 /-- The first entry of an unlifted history, when that entry is a call. -/
 theorem call_at_head {σ α : Type} (_M : SeqModel σ α) (e : entry) (es : List entry)
@@ -107,9 +108,10 @@ the entries, and a nonempty list enters the loop. `errNil` makes `ctx.Err()`
 nil, so the body continues. An empty entry list returns `true` by
 `checkSingle_epilogue`. The first call uses `inv_init` and
 `checkSingle_call_branch` through `StepContext`, then stores `ok` and
-`newState` and sees a nil `ctx.Err`. A refused step stores `entry.next`.
-The remaining holes are `checkSingle_pop_nil_go`, `checkSingle_call_branch_go`,
-and `checkSingle_call_refuse_go`. -/
+`newState` and sees a nil `ctx.Err`. A refused step stores `entry.next` and
+re-enters the loop at that node (`p = 1`). The remaining holes are
+`checkSingle_pop_nil_go`, `checkSingle_call_branch_go`, and
+`checkSingle_later_go`. -/
 theorem checkSingle.wp_proof : checkSingle.spec (GF := GF) (hG := hG) :=
     fun M h rep ctx model hist goes _ dq hes => by
   wp_start as ⟨Hhist, #Hinit, #Hstep, Herr⟩
@@ -254,157 +256,174 @@ theorem checkSingle.wp_proof : checkSingle.spec (GF := GF) (hG := hG) :=
       wp_pures
       wp_store
       wp_pures
-      -- The loop is entered with the model still at `Init` and nothing lifted.
+      -- The cursor is an abstract position, as in Holt's `searchInv`: `entry`
+      -- points at the node of position `p`, not at a head frozen by `wp_for_core`.
+      -- `p = 0` is the first node; `p = 1` is the node after one refusal.
       have hinv : Inv M h (historyOf goes) [] M.init 0 [] :=
         inv_init M h (historyOf goes)
-      wp_for_core
-      wp_pures
-      wp_load
-      wp_pures
-      wp_load
-      wp_pures
-      have hhd : hd.fst ≠ null := hnn hd (by simp)
-      simp only [hhd, decide_eq_false (by exact hhd),
-        show decide False = false by rfl, Bool.not_false]
-      simp only [show decide True = true by rfl, ite_true]
-      wp_pures
-      wp_load
-      wp_pures
-      cases ctx
-      · rename_i i
-        wp_pures
-        iunfold errNil at Herr
-        ihave #HerrKeep :
-            ({{ (True : IProp GF) }}
-              (App (Val #(methods i.ty go!"Err" i.v)) (Val #()))
-              {{ RET #(GoInterface.nil); True }}) $$ [Herr]
-        · iexact Herr
-        wp_apply HerrKeep
-        by_cases hmatch : hd.2.2 = null
-        · simp only [hmatch]
-          -- `checkSingle_pop_nil` and `checkSingle_pop_nil_mid` are `unlift` on a
-          -- fixed five- or six-node list. This goal is the match-nil arm of the
-          -- search loop, which starts at `len(calls) = 0`, not at `unlift`.
-          exact checkSingle_pop_nil_go
-        · simp only [hmatch, decide_eq_false hmatch, Bool.not_false, ite_true]
-          wp_pures
-          ihave Hhead' : iprop(hd.1 ↦ linkedNode hd.2.1 hd.2.2 (chainHead rest) «$a0_ptr») $$ [Hhead]
-          · iapply (head_prev_upd hd.1 hd.2.1 hd.2.2 (chainHead rest) null «$a0_ptr»).mp
-            iexact Hhead
-          wp_load
+      ihave HI : (∃ (p : Nat) (cur : Loc),
+          "entry" ∷ entry_ptr ↦ cur ∗
+          "%Hcur" ∷ ⌜(p = 0 ∧ cur = hd.fst) ∨ (p = 1 ∧ cur = chainHead rest)⌝ : IProp GF) $$ [entry]
+      · iexists 0, hd.fst
+        iframe
+        ipureintro
+        exact Or.inl ⟨rfl, rfl⟩
+      wp_for HI
+      cases p with
+      | zero =>
+        rcases Hcur with ⟨-, hcur⟩ | ⟨hbad, _⟩
+        · rw [hcur]
+          have hhd : hd.fst ≠ null := hnn hd (by simp)
+          simp only [hhd, _root_.decide_eq_false hhd]
+          simp only [show decide False = false by rfl, Bool.not_false]
+          simp only [show decide True = true by rfl, ite_true]
           wp_pures
           wp_load
-          simp only [linkedNode]
           wp_pures
-          rw [show zero_val Loc = (null : Loc) by with_unfolding_all rfl]
-          wp_alloc matching_ptr as Hmatching
-          wp_pures
-          wp_store
-          wp_pures
-          cases goes
-          · simp only [linkedOk] at hokL
-          · next e es =>
-            simp only [linkedOk] at hokL
-            obtain ⟨heq, hm, _⟩ := hokL
-            have hcall : e.kind' = false := by
-              cases hkind : e.kind'
-              · rfl
-              · have : hd.2.2 = null := by simpa [hkind] using hm
-                exact absurd this hmatch
-            have hm' : hd.2.2 = matchOf e.id' es (rest.map (·.1)) := by
-              simpa [hcall] using hm
-            have hmem : hd.2.2 ∈ rest.map (·.1) := by
-              rw [hm']
-              exact matchOf_mem e.id' es _ (hm'.symm ▸ hmatch)
-            have hbor :
-                linked hd.1 rest ⊢
-                  (∃ vm : node, hd.2.2 ↦ vm ∗ (hd.2.2 ↦ vm -∗ linked hd.1 rest) : IProp GF) :=
-              linked_borrow hd.2.2 hd.1 rest hmem
-            ihave Hbor :
-                (∃ vm : node, hd.2.2 ↦ vm ∗ (hd.2.2 ↦ vm -∗ linked hd.1 rest) : IProp GF) $$ [Hl]
-            · iapply hbor
-              iexact Hl
-            icases Hbor with ⟨%vm, Hm, Hback⟩
-            ihave Hlink : linkBack hd.1 hd.2.2
-                (linkedNode hd.2.1 hd.2.2 (chainHead rest) «$a0_ptr») vm
-                «$a0_ptr» (hd :: rest) $$ [Hback]
-            · unfold linkBack
-              iintro Hv
-              iintro Hm'
-              ispecialize Hback $$ Hm'
-              iapply (linked_cons «$a0_ptr» hd.1 hd.2.1 hd.2.2 rest).mpr
-              iframe Hv Hback
-            have hy : uint.nat e.id' < h.length := by
-              have hmemE : (⟨false, uint.nat e.id'⟩ : Entry) ∈ historyOf (e :: es) := by
-                simp [historyOf, theoryOf, hcall]
-              exact (hes.2.1 _).mp hmemE
-            have ho : h[uint.nat e.id']? = some (h[uint.nat e.id']'hy) :=
-              List.getElem?_eq_getElem hy
-            have hp : (rem (historyOf (e :: es)) (ids ([] : List (Frame _))))[0]? =
-                some (⟨false, uint.nat e.id'⟩ : Entry) :=
-              call_at_head M e es hcall
-            have hval : (linkedNode hd.2.1 hd.2.2 (chainHead rest) «$a0_ptr»).value' =
-                e.value' := by simp [linkedNode, heq]
-            have hmatchv : (linkedNode hd.2.1 hd.2.2 (chainHead rest) «$a0_ptr»).match' =
-                hd.2.2 := by simp [linkedNode]
-            wp_apply (checkSingle_call_branch (M := M) (h := h) (es := historyOf (e :: es))
-                (rep := rep) (model := model) (ctx := GoInterface.ok i) (st := sv0)
-                (s := M.init) (a := (h[uint.nat e.id']'hy).val)
-                (fs := ([] : List (Frame _))) (p := 0) (y := uint.nat e.id')
-                (cache := ([] : List ((Nat → Prop) × _)))
-                (o := h[uint.nat e.id']'hy)
-                (entry_ptr := entry_ptr) (ctx_ptr := ctx_ptr) (state_ptr := state_ptr)
-                (model_ptr := model_ptr) (matching_ptr := matching_ptr)
-                (entryLoc := hd.1) (matchLoc := hd.2.2)
-                (ve := linkedNode hd.2.1 hd.2.2 (chainHead rest) «$a0_ptr») (vm := vm)
-                (e := e) (prev := «$a0_ptr») (ns := hd :: rest)
-                hcall hmatchv hmatch hval hinv hp ho rfl)
-              $$ [Hsv0 ctx state model entry Hhead' Hmatching Hm Hlink]
-            · iframe
-              iexact Hstep
-            iintro %ok %st' Hpost
+          cases ctx
+          · rename_i i
             wp_pures
-            wp_alloc newState_ptr as Hnew
-            wp_pures
-            rw [show (zero_val Bool) = false by with_unfolding_all rfl]
-            wp_alloc ok_ptr as Hok
-            wp_pures
-            wp_store
-            wp_pures
-            wp_store
-            wp_pures
-            iunfold callBranchPost at Hpost
-            icases Hpost with ⟨Hep, Hlinked, Hold, Hctx, Hstate, Hmodel, Hmatching, Hres⟩
-            wp_load
-            wp_pures
+            iunfold errNil at Herr
+            ihave #HerrKeep :
+                ({{ (True : IProp GF) }}
+                  (App (Val #(methods i.ty go!"Err" i.v)) (Val #()))
+                  {{ RET #(GoInterface.nil); True }}) $$ [Herr]
+            · iexact Herr
             wp_apply HerrKeep
-            cases ok
-            · wp_pures
-              icases Hres with (⟨%Hbad, _⟩ | ⟨%Hno, %Hnone, %Hskip⟩)
-              · exact absurd Hbad (by decide)
-              · ihave Hopen :
-                    iprop(hd.1 ↦ linkedNode hd.2.1 hd.2.2 (chainHead rest) «$a0_ptr» ∗
-                      linked hd.1 rest) $$ [Hlinked]
-                · rw [show (hd :: rest) = ((hd.1, hd.2.1, hd.2.2) :: rest) by rfl]
-                  iapply (linked_cons «$a0_ptr» hd.1 hd.2.1 hd.2.2 rest).mp
-                  iexact Hlinked
-                icases Hopen with ⟨Hnode, Htail⟩
-                wp_load
+            by_cases hmatch : hd.2.2 = null
+            · simp only [hmatch]
+              -- `checkSingle_pop_nil` and `checkSingle_pop_nil_mid` are `unlift` on a
+              -- fixed five- or six-node list. This goal is the match-nil arm of the
+              -- search loop, which starts at `len(calls) = 0`, not at `unlift`.
+              exact checkSingle_pop_nil_go
+            · simp only [hmatch, decide_eq_false hmatch, Bool.not_false, ite_true]
+              wp_pures
+              ihave Hhead' : iprop(hd.1 ↦ linkedNode hd.2.1 hd.2.2 (chainHead rest) «$a0_ptr») $$ [Hhead]
+              · iapply (head_prev_upd hd.1 hd.2.1 hd.2.2 (chainHead rest) null «$a0_ptr»).mp
+                iexact Hhead
+              wp_load
+              wp_pures
+              wp_load
+              simp only [linkedNode]
+              wp_pures
+              rw [show zero_val Loc = (null : Loc) by with_unfolding_all rfl]
+              wp_alloc matching_ptr as Hmatching
+              wp_pures
+              wp_store
+              wp_pures
+              cases goes
+              · simp only [linkedOk] at hokL
+              · next e es =>
+                simp only [linkedOk] at hokL
+                obtain ⟨heq, hm, _⟩ := hokL
+                have hcall : e.kind' = false := by
+                  cases hkind : e.kind'
+                  · rfl
+                  · have : hd.2.2 = null := by simpa [hkind] using hm
+                    exact absurd this hmatch
+                have hm' : hd.2.2 = matchOf e.id' es (rest.map (·.1)) := by
+                  simpa [hcall] using hm
+                have hmem : hd.2.2 ∈ rest.map (·.1) := by
+                  rw [hm']
+                  exact matchOf_mem e.id' es _ (hm'.symm ▸ hmatch)
+                have hbor :
+                    linked hd.1 rest ⊢
+                      (∃ vm : node, hd.2.2 ↦ vm ∗ (hd.2.2 ↦ vm -∗ linked hd.1 rest) : IProp GF) :=
+                  linked_borrow hd.2.2 hd.1 rest hmem
+                ihave Hbor :
+                    (∃ vm : node, hd.2.2 ↦ vm ∗ (hd.2.2 ↦ vm -∗ linked hd.1 rest) : IProp GF) $$ [Hl]
+                · iapply hbor
+                  iexact Hl
+                icases Hbor with ⟨%vm, Hm, Hback⟩
+                ihave Hlink : linkBack hd.1 hd.2.2
+                    (linkedNode hd.2.1 hd.2.2 (chainHead rest) «$a0_ptr») vm
+                    «$a0_ptr» (hd :: rest) $$ [Hback]
+                · unfold linkBack
+                  iintro Hv
+                  iintro Hm'
+                  ispecialize Hback $$ Hm'
+                  iapply (linked_cons «$a0_ptr» hd.1 hd.2.1 hd.2.2 rest).mpr
+                  iframe Hv Hback
+                have hy : uint.nat e.id' < h.length := by
+                  have hmemE : (⟨false, uint.nat e.id'⟩ : Entry) ∈ historyOf (e :: es) := by
+                    simp [historyOf, theoryOf, hcall]
+                  exact (hes.2.1 _).mp hmemE
+                have ho : h[uint.nat e.id']? = some (h[uint.nat e.id']'hy) :=
+                  List.getElem?_eq_getElem hy
+                have hp : (rem (historyOf (e :: es)) (ids ([] : List (Frame _))))[0]? =
+                    some (⟨false, uint.nat e.id'⟩ : Entry) :=
+                  call_at_head M e es hcall
+                have hval : (linkedNode hd.2.1 hd.2.2 (chainHead rest) «$a0_ptr»).value' =
+                    e.value' := by simp [linkedNode, heq]
+                have hmatchv : (linkedNode hd.2.1 hd.2.2 (chainHead rest) «$a0_ptr»).match' =
+                    hd.2.2 := by simp [linkedNode]
+                wp_apply (checkSingle_call_branch (M := M) (h := h) (es := historyOf (e :: es))
+                    (rep := rep) (model := model) (ctx := GoInterface.ok i) (st := sv0)
+                    (s := M.init) (a := (h[uint.nat e.id']'hy).val)
+                    (fs := ([] : List (Frame _))) (p := 0) (y := uint.nat e.id')
+                    (cache := ([] : List ((Nat → Prop) × _)))
+                    (o := h[uint.nat e.id']'hy)
+                    (entry_ptr := entry_ptr) (ctx_ptr := ctx_ptr) (state_ptr := state_ptr)
+                    (model_ptr := model_ptr) (matching_ptr := matching_ptr)
+                    (entryLoc := hd.1) (matchLoc := hd.2.2)
+                    (ve := linkedNode hd.2.1 hd.2.2 (chainHead rest) «$a0_ptr») (vm := vm)
+                    (e := e) (prev := «$a0_ptr») (ns := hd :: rest)
+                    hcall hmatchv hmatch hval hinv hp ho rfl)
+                  $$ [Hsv0 ctx state model entry Hhead' Hmatching Hm Hlink]
+                · iframe
+                  iexact Hstep
+                iintro %ok %st' Hpost
                 wp_pures
-                wp_load
-                simp only [linkedNode]
+                wp_alloc newState_ptr as Hnew
+                wp_pures
+                rw [show (zero_val Bool) = false by with_unfolding_all rfl]
+                wp_alloc ok_ptr as Hok
                 wp_pures
                 wp_store
-                -- `entry` now points at `chainHead rest`. The loop invariant still
-                -- owns `entry_ptr ↦ hd.fst`, so the body cannot be re-established.
-                exact checkSingle_call_refuse_go
-            · wp_pures
-              -- `cacheKey` / `cacheContains` need `modelHash` and `equalCall`, which
-              -- this precondition does not have, and the call is still behind `bitset.set`.
-              exact checkSingle_call_branch_go
-      · iunfold errNil at Herr
-        iexfalso
-        iexact Herr
+                wp_pures
+                wp_store
+                wp_pures
+                iunfold callBranchPost at Hpost
+                icases Hpost with ⟨Hep, Hlinked, Hold, Hctx, Hstate, Hmodel, Hmatching, Hres⟩
+                wp_load
+                wp_pures
+                wp_apply HerrKeep
+                cases ok
+                · wp_pures
+                  icases Hres with (⟨%Hbad, _⟩ | ⟨%Hno, %Hnone, %Hskip⟩)
+                  · exact absurd Hbad (by decide)
+                  · ihave Hopen :
+                        iprop(hd.1 ↦ linkedNode hd.2.1 hd.2.2 (chainHead rest) «$a0_ptr» ∗
+                          linked hd.1 rest) $$ [Hlinked]
+                    · rw [show (hd :: rest) = ((hd.1, hd.2.1, hd.2.2) :: rest) by rfl]
+                      iapply (linked_cons «$a0_ptr» hd.1 hd.2.1 hd.2.2 rest).mp
+                      iexact Hlinked
+                    icases Hopen with ⟨Hnode, Htail⟩
+                    wp_load
+                    wp_pures
+                    wp_load
+                    simp only [linkedNode]
+                    wp_pures
+                    wp_store
+                    wp_pures
+                    wp_for_post
+                    iframe
+                    unfold errNil
+                    isplitl [Herr]
+                    · iexact Herr
+                    iexists 1, (chainHead rest)
+                    iframe
+                    ipureintro
+                    exact Or.inr ⟨rfl, rfl⟩
+                · wp_pures
+                  -- `cacheKey` / `cacheContains` need `modelHash` and `equalCall`, which
+                  -- this precondition does not have, and the call is still behind `bitset.set`.
+                  exact checkSingle_call_branch_go
+          · iunfold errNil at Herr
+            iexfalso
+            iexact Herr
+        · cases hbad
+      | succ _ => exact checkSingle_later_go
 
 end wp
 end github_com.anishathalye.porcupine
