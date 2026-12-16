@@ -85,9 +85,15 @@ abbrev checkSingle.spec : Prop :=
 This goal starts at `len(calls) = 0`. -/
 noncomputable def checkSingle_pop_nil_go {α : Sort _} : α := by sorry
 
-/-- After the second `ctx.Err`: the `if ok` cache update and `lift`, and the
-refuse path. The stores of `ok` and `newState` and the error check are proved. -/
+/-- The `if ok` arm: `bitset.set`, then the cache and `lift`. `cacheKey` expects
+`modelHash` and a value call `cacheKey #m #lin #st`; this goal starts at
+`bitset.set` and loads those arguments from pointers. `lift_end` and `lift_mid`
+are fixed five- and six-node lists. -/
 noncomputable def checkSingle_call_branch_go {α : Sort _} : α := by sorry
+
+/-- After a refused step, `entry = entry.next` is stored. The loop body must
+restore the invariant `wp_for_core` captured, which still has the old `entry`. -/
+noncomputable def checkSingle_call_refuse_go {α : Sort _} : α := by sorry
 
 /-- The first entry of an unlifted history, when that entry is a call. -/
 theorem call_at_head {σ α : Type} (_M : SeqModel σ α) (e : entry) (es : List entry)
@@ -101,8 +107,9 @@ the entries, and a nonempty list enters the loop. `errNil` makes `ctx.Err()`
 nil, so the body continues. An empty entry list returns `true` by
 `checkSingle_epilogue`. The first call uses `inv_init` and
 `checkSingle_call_branch` through `StepContext`, then stores `ok` and
-`newState` and sees a nil `ctx.Err`. The remaining holes are
-`checkSingle_pop_nil_go` and `checkSingle_call_branch_go`. -/
+`newState` and sees a nil `ctx.Err`. A refused step stores `entry.next`.
+The remaining holes are `checkSingle_pop_nil_go`, `checkSingle_call_branch_go`,
+and `checkSingle_call_refuse_go`. -/
 theorem checkSingle.wp_proof : checkSingle.spec (GF := GF) (hG := hG) :=
     fun M h rep ctx model hist goes _ dq hes => by
   wp_start as ⟨Hhist, #Hinit, #Hstep, Herr⟩
@@ -371,9 +378,30 @@ theorem checkSingle.wp_proof : checkSingle.spec (GF := GF) (hG := hG) :=
             wp_load
             wp_pures
             wp_apply HerrKeep
-            -- `ok` and `newState` are stored, and `ctx.Err` is nil again.
-            -- The `if ok` arm is the cache and `lift`.
-            exact checkSingle_call_branch_go
+            cases ok
+            · wp_pures
+              icases Hres with (⟨%Hbad, _⟩ | ⟨%Hno, %Hnone, %Hskip⟩)
+              · exact absurd Hbad (by decide)
+              · ihave Hopen :
+                    iprop(hd.1 ↦ linkedNode hd.2.1 hd.2.2 (chainHead rest) «$a0_ptr» ∗
+                      linked hd.1 rest) $$ [Hlinked]
+                · rw [show (hd :: rest) = ((hd.1, hd.2.1, hd.2.2) :: rest) by rfl]
+                  iapply (linked_cons «$a0_ptr» hd.1 hd.2.1 hd.2.2 rest).mp
+                  iexact Hlinked
+                icases Hopen with ⟨Hnode, Htail⟩
+                wp_load
+                wp_pures
+                wp_load
+                simp only [linkedNode]
+                wp_pures
+                wp_store
+                -- `entry` now points at `chainHead rest`. The loop invariant still
+                -- owns `entry_ptr ↦ hd.fst`, so the body cannot be re-established.
+                exact checkSingle_call_refuse_go
+            · wp_pures
+              -- `cacheKey` / `cacheContains` need `modelHash` and `equalCall`, which
+              -- this precondition does not have, and the call is still behind `bitset.set`.
+              exact checkSingle_call_branch_go
       · iunfold errNil at Herr
         iexfalso
         iexact Herr
