@@ -22,6 +22,13 @@ The pure developments `proof/PorcupineProof/Theory/Linearizability.lean` and
 `25017256b9ed3589b6a41bf50cabf9fbcd78e354`
 (`Proof/github_com/anishathalye/porcupine/Theory.lean` and `Bitset.lean`).
 
+`proof/PorcupineProof/Preprocess/MakeEntries.lean` adapts, from that same
+commit, `byTime__Len.lean`, `byTime__Less.lean`, `byTime__Swap.lean`,
+`makeEntries.lean`, the `entryLt` argument in `Entries.lean`, and the
+`sort.Sort` wrapper in `Proof/sort/Sort.lean`. The comparison is the same
+strict weak order. The theorem proved here is only that the result is a
+permutation of the call/return pairs.
+
 Copyright (c) 2026 Upamanyu Sharma
 
 MIT license, as in that repository's `LICENSE`.
