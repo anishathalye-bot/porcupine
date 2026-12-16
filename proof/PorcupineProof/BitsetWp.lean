@@ -254,6 +254,63 @@ theorem bitset.equal.wp_proof : bitset.equal.spec (GF := GF) (hG := hG) :=
     iapply HΦ
     iframe
 
+/-- `newBitset(bits)` is `bsChunks` zero words. -/
+abbrev newBitset.spec : Prop :=
+  ∀ (bits : w64),
+    {{ (True : IProp GF) }}
+      (App (Val (@! newBitset)) (Val #bits))
+    {{ (b : GoSlice), RET #b;
+        b ↦* List.replicate (bsChunks (uint.nat bits)) (W64 0) ∗
+          ownSliceCap w64 b (DFrac.own 1) }}
+
+theorem newBitset.wp_proof : newBitset.spec (GF := GF) (hG := hG) := fun bits => by
+  wp_start
+  wp_auto
+  wp_bind (App (Val exceptionDo) _)
+  rw [exceptionDo_unseal]
+  dsimp only [exceptionDoDef]
+  wp_if_destruct
+  · wp_pures
+    wp_bind
+    wp_apply (wp_slice_make2 (V := w64) (bits / W64 64 + W64 0)) $$ [] as %b ⟨Hb, Hcap⟩
+    · ipureintro; word
+    rw [returnVal_unseal]
+    dsimp only [returnValDef]
+    wp_pures
+    wp_load
+    iapply HΦ
+    have hchunks : sint.nat (bits / W64 64 + W64 0) = bsChunks (uint.nat bits) := by
+      have hmod : uint.nat bits % 64 = 0 := by
+        simp only [uint.nat]
+        word
+      unfold bsChunks
+      simp only [hmod, ite_true, Nat.add_zero, uint.nat]
+      word
+    have hz : zero_val w64 = W64 0 := by with_unfolding_all rfl
+    rw [hchunks, hz]
+    iframe
+  · wp_pures
+    wp_bind
+    wp_apply (wp_slice_make2 (V := w64) (bits / W64 64 + W64 1)) $$ [] as %b ⟨Hb, Hcap⟩
+    · ipureintro; word
+    rw [returnVal_unseal]
+    dsimp only [returnValDef]
+    wp_pures
+    wp_load
+    iapply HΦ
+    have hchunks : sint.nat (bits / W64 64 + W64 1) = bsChunks (uint.nat bits) := by
+      unfold bsChunks
+      simp only [uint.nat]
+      have hmod : uint.nat bits % 64 ≠ 0 := by
+        intro h
+        apply Hif
+        word
+      simp only [hmod, ite_false]
+      word
+    have hz : zero_val w64 = W64 0 := by with_unfolding_all rfl
+    rw [hchunks, hz]
+    iframe
+
 end wp
 
 end github_com.anishathalye.porcupine
