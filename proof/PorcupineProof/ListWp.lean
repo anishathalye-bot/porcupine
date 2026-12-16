@@ -92,6 +92,49 @@ def linkedOk : List entry → List (Loc × entry × Loc) → Prop
       linkedOk es ns
   | _, _ => False
 
+/-- The nodes `lift` leaves in the list: everything except the call and its return.
+`unlift` puts those two nodes back. -/
+def kept (call ret : Loc) (ns : List (Loc × entry × Loc)) : List (Loc × entry × Loc) :=
+  ns.filter fun x => x.1 ≠ call ∧ x.1 ≠ ret
+
+/-- The node of the first return of `id` in a suffix, if there is one. -/
+def firstRet (id : w64) : List entry → List (Loc × entry × Loc) → Option Loc
+  | [], _ => none
+  | _, [] => none
+  | e :: es, (n, _, _) :: ns =>
+      if e.kind' = true ∧ e.id' = id then some n else firstRet id es ns
+
+/-- The id map holds exactly those return nodes. -/
+def MapOk (suf : List entry) (ns : List (Loc × entry × Loc)) (M : GMap w64 Loc) : Prop :=
+  ∀ id, M !! id = firstRet id suf ns
+
+theorem matchOf_firstRet (id : w64) (suf : List entry) (ns : List (Loc × entry × Loc))
+    (h : linkedOk suf ns) : matchOf id suf (ns.map (·.1)) = (firstRet id suf ns).getD null := by
+  induction suf generalizing ns with
+  | nil =>
+      cases ns with
+      | nil => rfl
+      | cons _ _ => unfold linkedOk at h; cases h
+  | cons e es ih =>
+      cases ns with
+      | nil => unfold linkedOk at h; cases h
+      | cons hd rest =>
+          obtain ⟨n, e', m⟩ := hd
+          have hconj : e' = e ∧
+              m = (if e.kind' = true then null else matchOf e.id' es (rest.map (·.1))) ∧
+              linkedOk es rest := by
+            simpa [linkedOk] using h
+          rcases hconj with ⟨heq, -, hok⟩
+          simp only [matchOf, firstRet, List.map_cons, heq]
+          by_cases hc : e.kind' = true ∧ e.id' = id
+          · simp [hc]
+          · simp [hc]; exact ih rest hok
+
+theorem MapOk_nil : MapOk [] [] (∅ : GMap w64 Loc) := by
+  intro id
+  show (∅ : GMap w64 Loc) !! id = firstRet id [] []
+  simp [firstRet]
+
 /-- `makeLinkedEntries` returns the first node of `es` linked in order (null when `es` is empty). -/
 abbrev makeLinkedEntries.spec : Prop :=
   ∀ (hsl : GoSlice) (es : List entry) (dq : DFrac),
@@ -100,6 +143,7 @@ abbrev makeLinkedEntries.spec : Prop :=
     {{ (root : Loc), RET #root; hsl ↦*{dq} es ∗
         ∃ ns : List (Loc × entry × Loc), linked null ns ∗
           ⌜linkedOk es ns ∧ root = chainHead ns ∧ ∀ x ∈ ns, x.1 ≠ null⌝ }}
+
 
 end wp
 
