@@ -37,6 +37,7 @@ jobs:
       - name: Test with Coverage
         run: go test -v  -coverprofile=coverage.txt -covermode=atomic ./...
       - uses: codecov/codecov-action@v7
+        if: ${{ secrets.CODECOV_TOKEN != '' }}
         with:
           fail_ci_if_error: true
           token: ${{ secrets.CODECOV_TOKEN }}

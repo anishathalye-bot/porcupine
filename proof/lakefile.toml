@@ -1,0 +1,13 @@
+name = "PorcupineProof"
+defaultTargets = ["PorcupineProof"]
+
+# Perennial's lean branch, the commit whose lean-toolchain is v4.37.0.
+# Goose output in this package imports Perennial.Code and Perennial.Golang.
+[[require]]
+name = "perennial"
+git = "https://github.com/mit-pdos/perennial"
+rev = "41f5d8c94fd1462316c9753d78082a9c364f1eb6"
+
+[[lean_lib]]
+name = "PorcupineProof"
+globs = ["PorcupineProof.*"]

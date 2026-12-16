@@ -1,0 +1,42 @@
+# Notices
+
+The proof tree is built from three sources. Each keeps its own license.
+
+## Porcupine
+
+The Go sources under `proof/go/` and the Goose translation under
+`proof/PorcupineProof/Code/` are derived from this repository.
+
+Copyright (c) Anish Athalye (me@anishathalye.com)
+
+MIT license, as in `LICENSE.md` at the repository root.
+
+`proof/go/checker.go` is a proof-tree copy. Its only change from the
+repository's `checker.go` is a trusted rewrite of the labeled `break loop` in
+`checkParallel` into a `done` flag. The repository file is unchanged.
+
+## Holt
+
+The pure developments `proof/PorcupineProof/Theory/Linearizability.lean` and
+`proof/PorcupineProof/Bitset.lean` are adapted from mit-pdos/etcd-grove at
+`25017256b9ed3589b6a41bf50cabf9fbcd78e354`
+(`Proof/github_com/anishathalye/porcupine/Theory.lean` and `Bitset.lean`).
+
+Copyright (c) 2026 Upamanyu Sharma
+
+MIT license, as in that repository's `LICENSE`.
+
+## Iris-Lean
+
+Iris-Lean — Copyright (c) 2022–2026 The Iris-Lean Contributors.
+
+Iris-Lean is licensed under the Apache License, Version 2.0.
+
+## Go standard library
+
+Copyright 2009 The Go Authors.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the conditions of the Go BSD-style
+license are met (https://go.dev/LICENSE). This covers any model overlay of the
+Go standard library the translation depends on.
