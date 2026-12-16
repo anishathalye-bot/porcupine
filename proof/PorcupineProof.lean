@@ -10,4 +10,5 @@ public import PorcupineProof.Theory.Soundness
 public import PorcupineProof.Bridge
 public import PorcupineProof.Link
 public import PorcupineProof.CheckSingle
+public import PorcupineProof.CheckSingle.Epilogue
 public import PorcupineProof.Code.github_com.anishathalye.porcupine
