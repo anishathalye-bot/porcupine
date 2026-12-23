@@ -124,10 +124,10 @@ abbrev checkSingle.spec : Prop :=
     {{ (b : Bool) (lin : GoSlice), RET (PairV #b #lin);
         hist ↦*{dq} goes ∗ ⌜b = true ↔ Linearizable M h⌝ }}
 
-/-- The match-nil arm. Remaining goal: `len(calls) = 0` returns false; otherwise
-pop the top frame, `bitset.clear`, `unlift` of the current list, and
-`entry = entry.next`. The cursor node is open, including when the prefix is
-nonempty. -/
+/-- The match-nil arm. At the first node, an empty `calls` slice returns false,
+and a return there is `inv_fail`. Remaining goal: a call whose match is null,
+the same arm at a later cursor, and the nonempty-stack pop (`bitset.clear`,
+`unlift`, `entry = entry.next`). -/
 noncomputable def checkSingle_pop_nil_go {α : Sort _} : α := by sorry
 
 /-- The `if ok` arm. The pointer method is unfolded and the bitset is loaded.
@@ -403,7 +403,60 @@ theorem checkSingle.wp_proof : checkSingle.spec (GF := GF) (hG := hG) :=
           wp_apply HerrKeep
           by_cases hmatch : nd.2.2 = null
           · simp only [hmatch]
-            exact checkSingle_pop_nil_go
+            wp_pures
+            wp_load
+            wp_pures
+            wp_load
+            wp_pures
+            wp_store
+            wp_pures
+            wp_store
+            wp_pures
+            rw [exceptionDo_unseal]
+            dsimp only [exceptionDoDef]
+            wp_pures
+            rw [returnVal_unseal]
+            simp only [returnValDef]
+            wp_pures
+            rw [show (glv((#go!"return", #())) : val) = returnVal #() by
+              rw [returnVal_unseal]; rfl]
+            iapply wp_for_post_return
+            wp_pures
+            rw [returnVal_unseal]
+            simp only [returnValDef]
+            wp_pures
+            wp_load
+            wp_pures
+            wp_load
+            wp_pures
+            iapply HΦ
+            iframe Hhist
+            ipureintro
+            have hp0 : p = 0 := Hsplit.2.1.symm
+            have hndhd : nd = hd := (List.cons.inj Hsplit.1).1.symm
+            rw [hndhd] at hmatch
+            cases goes with
+            | nil => simp only [linkedOk] at hokL
+            | cons e es =>
+              simp only [linkedOk] at hokL
+              obtain ⟨heq, hm, _⟩ := hokL
+              have hret : e.kind' = true := by
+                cases hkind : e.kind'
+                · -- A call with a null match has no later return. `inv_fail`
+                  -- needs a return. Remaining: this call case.
+                  exact checkSingle_pop_nil_go
+                · rfl
+              have hentry : (rem (historyOf (e :: es)) ([] : List Nat))[0]? =
+                  some (⟨true, uint.nat e.id'⟩ : Entry) := by
+                simp [rem, historyOf, theoryOf, hret]
+              have hinv0 : Inv M h (historyOf (e :: es)) [] M.init 0 [] := by
+                simpa [hp0] using hinv
+              have hnl := inv_fail (M := M) hes hinv0 hentry (by simp [hret])
+              constructor
+              · intro hfalse
+                cases hfalse
+              · intro hlin
+                exact absurd hlin hnl
           · simp only [hmatch, decide_eq_false hmatch, Bool.not_false, ite_true]
             wp_pures
             wp_load
