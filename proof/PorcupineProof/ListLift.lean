@@ -1163,17 +1163,624 @@ theorem linked_gap_last (start follow : Loc) (x : Loc × entry × Loc)
     simp only [List.cons_append]
     iexact Hback
 
-/-- The list-level gap of two or more nodes is still open. Remaining goal: from
-`linked pred ((c, ec, r) :: nxt :: rest ++ (r, er, mr) :: suf)` with `rest`
-nonempty, `linked_gap_last` opens the last gap node, whose `next` is the return.
-The wand restores only that original node. The remaining step is to separate
-the return, apply `lift_sep_end` or `lift_sep_more`, put the last gap node back
-with its new `next`, and rebuild `linked pred (nxt :: rest ++ suf)`. -/
-noncomputable def lift_gap {α : Sort _} : α := by sorry
+/-- Put the last gap node back with a new `next`, and continue with a new tail
+whose head is that `next`. The old tail is not part of the rebuilt chain. -/
+theorem linked_gap_restore (start newFollow : Loc) (x : Loc × entry × Loc)
+    (xs : List (Loc × entry × Loc)) (newTail : List (Loc × entry × Loc))
+    (hnew : chainHead newTail = newFollow) :
+    linked (GF := GF) start (x :: xs) ⊢
+      (lastNode x xs).1 ↦
+        linkedNode (lastNode x xs).2.1 (lastNode x xs).2.2 null (prevOfLast start x xs) ∗
+      ((lastNode x xs).1 ↦
+          linkedNode (lastNode x xs).2.1 (lastNode x xs).2.2 newFollow
+            (prevOfLast start x xs) -∗
+        linked (lastNode x xs).1 newTail -∗
+        linked start (x :: xs ++ newTail)) := by
+  induction xs generalizing start x with
+  | nil =>
+    simp only [lastNode_singleton, prevOfLast, linked, chainHead]
+    iintro ⟨Hx, _⟩
+    iframe Hx
+    iintro Hx Htail
+    have h := linked_cons (GF := GF) start x.1 x.2.1 x.2.2 newTail
+    rw [hnew] at h
+    rw [show (x.1, x.2.1, x.2.2) = x from rfl] at h
+    rw [show [x] ++ newTail = x :: newTail by simp]
+    iapply h.mpr
+    iframe Hx Htail
+  | cons y ys ih =>
+    simp only [lastNode_cons, prevOfLast, List.cons_append]
+    iintro H
+    ihave Hopen :
+        iprop(x.1 ↦ linkedNode x.2.1 x.2.2 (chainHead (y :: ys)) start ∗
+          linked x.1 (y :: ys)) $$ [H]
+    · have h := linked_cons (GF := GF) start x.1 x.2.1 x.2.2 (y :: ys)
+      rw [show (x.1, x.2.1, x.2.2) = x from rfl] at h
+      iapply h.mp
+      iexact H
+    icases Hopen with ⟨Hx, Hrest⟩
+    ihave Hlast := ih (start := x.1) (x := y) $$ Hrest
+    icases Hlast with ⟨Hlast, Hback⟩
+    iframe Hlast
+    iintro Hlast Htail
+    ispecialize Hback $$ Hlast Htail
+    have h := linked_cons (GF := GF) start x.1 x.2.1 x.2.2 (y :: (ys ++ newTail))
+    rw [show (x.1, x.2.1, x.2.2) = x from rfl] at h
+    have hhead : chainHead (y :: ys) = chainHead (y :: (ys ++ newTail)) := by
+      simp [chainHead]
+    ihave Hx' :
+        x.1 ↦ linkedNode x.2.1 x.2.2 (chainHead (y :: (ys ++ newTail))) start $$ [Hx]
+    · rw [← hhead]
+      iexact Hx
+    iapply h.mpr
+    iframe Hx'
+    simp only [List.cons_append]
+    iexact Hback
 
-/-- The list-level unlift of that gap. Remaining goal: the inverse split, then
-`unlift_one_*` or `unlift_sep_*`. -/
-noncomputable def unlift_gap {α : Sort _} : α := by sorry
+/-- Open the last node of `x :: xs` while `tail` still follows it. The wand puts
+that node back with a new `next` and continues with a new tail linked from it. -/
+theorem linked_follow_open (start follow : Loc) (x : Loc × entry × Loc)
+    (xs : List (Loc × entry × Loc)) (tail : List (Loc × entry × Loc))
+    (hfollow : chainHead tail = follow) :
+    linked (GF := GF) start (x :: xs ++ tail) ⊢
+      (lastNode x xs).1 ↦
+        linkedNode (lastNode x xs).2.1 (lastNode x xs).2.2 follow
+          (prevOfLast start x xs) ∗
+      linked (lastNode x xs).1 tail ∗
+      (∀ (newFollow : Loc) (newTail : List (Loc × entry × Loc)),
+        ⌜chainHead newTail = newFollow⌝ -∗
+        (lastNode x xs).1 ↦
+          linkedNode (lastNode x xs).2.1 (lastNode x xs).2.2 newFollow
+            (prevOfLast start x xs) -∗
+        linked (lastNode x xs).1 newTail -∗
+        linked start (x :: xs ++ newTail)) := by
+  induction xs generalizing start x with
+  | nil =>
+    simp only [lastNode_singleton, prevOfLast, List.cons_append, List.nil_append]
+    have h := linked_cons (GF := GF) start x.1 x.2.1 x.2.2 tail
+    rw [hfollow] at h
+    rw [show (x.1, x.2.1, x.2.2) = x from rfl] at h
+    iintro H
+    ihave Hopen := h.mp $$ H
+    icases Hopen with ⟨Hx, Htail⟩
+    iframe Hx Htail
+    iintro %newFollow %newTail %hnew Hx Htail
+    have h' := linked_cons (GF := GF) start x.1 x.2.1 x.2.2 newTail
+    rw [hnew] at h'
+    rw [show (x.1, x.2.1, x.2.2) = x from rfl] at h'
+    iapply h'.mpr
+    iframe Hx Htail
+  | cons y ys ih =>
+    simp only [lastNode_cons, prevOfLast, List.cons_append]
+    iintro H
+    ihave Hopen :
+        iprop(x.1 ↦ linkedNode x.2.1 x.2.2 (chainHead (y :: (ys ++ tail))) start ∗
+          linked x.1 (y :: (ys ++ tail))) $$ [H]
+    · have h := linked_cons (GF := GF) start x.1 x.2.1 x.2.2 (y :: (ys ++ tail))
+      rw [show (x.1, x.2.1, x.2.2) = x from rfl] at h
+      iapply h.mp
+      iexact H
+    icases Hopen with ⟨Hx, Hrest⟩
+    ihave Hrest' : linked x.1 (y :: ys ++ tail) $$ [Hrest]
+    · simp only [List.cons_append]
+      iexact Hrest
+    ihave Hlast := ih (start := x.1) (x := y) $$ Hrest'
+    icases Hlast with ⟨Hlast, Htail, Hback⟩
+    iframe Hlast Htail
+    iintro %newFollow %newTail %hnew Hlast Htail
+    ispecialize Hback $$ %newFollow %newTail %hnew Hlast Htail
+    have h := linked_cons (GF := GF) start x.1 x.2.1 x.2.2 (y :: (ys ++ newTail))
+    rw [show (x.1, x.2.1, x.2.2) = x from rfl] at h
+    have hhead : chainHead (y :: (ys ++ tail)) = chainHead (y :: (ys ++ newTail)) := by
+      simp [chainHead]
+    ihave Hx' :
+        x.1 ↦ linkedNode x.2.1 x.2.2 (chainHead (y :: (ys ++ newTail))) start $$ [Hx]
+    · rw [← hhead]
+      iexact Hx
+    iapply h.mpr
+    iframe Hx'
+    simp only [List.cons_append]
+    iexact Hback
+
+/-- `lift` when two or more nodes sit between the call and its return, and the
+return is the end of the chain. -/
+theorem lift_gap_end (pred : Loc) (vp : node) (c nxt r : Loc)
+    (ec en er : entry) (mn mr : Loc)
+    (mid : Loc × entry × Loc) (rest : List (Loc × entry × Loc))
+    (hnext : vp.next' = c)
+    (h1 : c ≠ pred) (h2 : c ≠ nxt) (h3 : c ≠ r)
+    (h4 : c ≠ (lastNode mid rest).1)
+    (h5 : pred ≠ nxt) (h6 : pred ≠ r) (h7 : pred ≠ (lastNode mid rest).1)
+    (h8 : nxt ≠ r) (h9 : nxt ≠ (lastNode mid rest).1)
+    (h10 : r ≠ (lastNode mid rest).1) :
+    {{ (pred ↦ vp ∗
+        linked pred ((c, ec, r) :: (nxt, en, mn) :: mid :: rest ++ [(r, er, mr)]) :
+        IProp GF) }}
+      (App (Val (@! lift)) (Val #c))
+    {{ RET #();
+        pred ↦ ({ vp with next' := nxt } : node) ∗
+        linked pred ((nxt, en, mn) :: mid :: rest) ∗
+        c ↦ linkedNode ec r nxt pred ∗
+        r ↦ linkedNode er mr null (lastNode mid rest).1 }} := by
+  iintro %Φ ⟨Hp, Hl⟩ HΦ
+  ihave Hl' :
+      linked pred ((c, ec, r) :: ((nxt, en, mn) :: (mid :: rest ++ [(r, er, mr)]))) $$ [Hl]
+  · simp only [List.cons_append]
+    iexact Hl
+  have hcall := linked_cons (GF := GF) pred c ec r
+    ((nxt, en, mn) :: (mid :: rest ++ [(r, er, mr)]))
+  rw [show chainHead ((nxt, en, mn) :: (mid :: rest ++ [(r, er, mr)])) = nxt from rfl] at hcall
+  ihave Hopen :
+      iprop(c ↦ linkedNode ec r nxt pred ∗
+        linked c ((nxt, en, mn) :: (mid :: rest ++ [(r, er, mr)]))) $$ [Hl']
+  · iapply hcall.mp
+    iexact Hl'
+  icases Hopen with ⟨Hc, Hl⟩
+  have hnxt := linked_cons (GF := GF) c nxt en mn (mid :: rest ++ [(r, er, mr)])
+  rw [show chainHead (mid :: rest ++ [(r, er, mr)]) = mid.1 from by
+    simp [chainHead]] at hnxt
+  ihave Hnxt :
+      iprop(nxt ↦ linkedNode en mn mid.1 c ∗
+        linked nxt (mid :: rest ++ [(r, er, mr)])) $$ [Hl]
+  · iapply hnxt.mp
+    iexact Hl
+  icases Hnxt with ⟨Hn, Hl⟩
+  have hfollow : chainHead [(r, er, mr)] = r := rfl
+  ihave Hgap :=
+    linked_follow_open (GF := GF) nxt r mid rest [(r, er, mr)] hfollow $$ Hl
+  icases Hgap with ⟨Hlast, Htail, Hback⟩
+  have hret := linked_cons (GF := GF) (lastNode mid rest).1 r er mr []
+  rw [show chainHead ([] : List (Loc × entry × Loc)) = null from rfl] at hret
+  ihave Hret :
+      iprop(r ↦ linkedNode er mr null (lastNode mid rest).1 ∗ linked r []) $$ [Htail]
+  · iapply hret.mp
+    iexact Htail
+  icases Hret with ⟨Hr, -⟩
+  wp_apply (lift_sep_end pred vp c nxt r (lastNode mid rest).1 ec
+      (linkedNode en mn mid.1 c)
+      (linkedNode er mr null (lastNode mid rest).1)
+      (linkedNode (lastNode mid rest).2.1 (lastNode mid rest).2.2 r
+        (prevOfLast nxt mid rest))
+      hnext rfl rfl rfl rfl rfl
+      h1 h2 h3 h4 h5 h6 h7 h8 h9 h10) $$ [Hp Hc Hn Hr Hlast]
+  · iframe
+  iintro ⟨Hp, Hc, Hn, Hr, Hlast⟩
+  iapply HΦ
+  iframe Hp Hc Hr
+  ihave Hn' : nxt ↦ linkedNode en mn mid.1 pred $$ [Hn]
+  · simp only [linkedNode]
+    iexact Hn
+  ihave Hlast' :
+      (lastNode mid rest).1 ↦
+        linkedNode (lastNode mid rest).2.1 (lastNode mid rest).2.2 null
+          (prevOfLast nxt mid rest) $$ [Hlast]
+  · simp only [linkedNode]
+    iexact Hlast
+  have hnew : chainHead ([] : List (Loc × entry × Loc)) = null := rfl
+  ispecialize Hback $$ %null %([] : List (Loc × entry × Loc)) %hnew Hlast'
+  ihave Hnil : linked (lastNode mid rest).1 [] $$ []
+  · simp only [linked]
+    itrivial
+  ispecialize Hback $$ Hnil
+  have hcons := linked_cons (GF := GF) pred nxt en mn (mid :: rest)
+  rw [show chainHead (mid :: rest) = mid.1 from by simp [chainHead]] at hcons
+  iapply hcons.mpr
+  iframe Hn'
+  ihave Hback' : linked nxt (mid :: rest) $$ [Hback]
+  · simp only [List.cons_append, List.append_nil]
+    iexact Hback
+  iexact Hback'
+
+/-- `lift` when two or more nodes sit between the call and its return, and a
+node follows the return. -/
+theorem lift_gap_more (pred : Loc) (vp : node) (c nxt r s : Loc)
+    (ec en er es : entry) (mn mr ms : Loc)
+    (mid : Loc × entry × Loc) (rest suf : List (Loc × entry × Loc))
+    (hnext : vp.next' = c) (hs : s ≠ null)
+    (h1 : c ≠ pred) (h2 : c ≠ nxt) (h3 : c ≠ r)
+    (h4 : c ≠ (lastNode mid rest).1) (h4s : c ≠ s)
+    (h5 : pred ≠ nxt) (h6 : pred ≠ r) (h7 : pred ≠ (lastNode mid rest).1)
+    (h7s : pred ≠ s)
+    (h8 : nxt ≠ r) (h9 : nxt ≠ (lastNode mid rest).1) (h9s : nxt ≠ s)
+    (h10 : r ≠ (lastNode mid rest).1) (h10s : r ≠ s)
+    (h11 : (lastNode mid rest).1 ≠ s) :
+    {{ (pred ↦ vp ∗
+        linked pred ((c, ec, r) :: (nxt, en, mn) :: mid :: rest ++
+          (r, er, mr) :: (s, es, ms) :: suf) : IProp GF) }}
+      (App (Val (@! lift)) (Val #c))
+    {{ RET #();
+        pred ↦ ({ vp with next' := nxt } : node) ∗
+        linked pred ((nxt, en, mn) :: mid :: rest ++ (s, es, ms) :: suf) ∗
+        c ↦ linkedNode ec r nxt pred ∗
+        r ↦ linkedNode er mr s (lastNode mid rest).1 }} := by
+  iintro %Φ ⟨Hp, Hl⟩ HΦ
+  ihave Hl' :
+      linked pred ((c, ec, r) :: ((nxt, en, mn) ::
+        (mid :: rest ++ (r, er, mr) :: (s, es, ms) :: suf))) $$ [Hl]
+  · simp only [List.cons_append]
+    iexact Hl
+  have hcall := linked_cons (GF := GF) pred c ec r
+    ((nxt, en, mn) :: (mid :: rest ++ (r, er, mr) :: (s, es, ms) :: suf))
+  rw [show chainHead ((nxt, en, mn) ::
+      (mid :: rest ++ (r, er, mr) :: (s, es, ms) :: suf)) = nxt from rfl] at hcall
+  ihave Hopen :
+      iprop(c ↦ linkedNode ec r nxt pred ∗
+        linked c ((nxt, en, mn) ::
+          (mid :: rest ++ (r, er, mr) :: (s, es, ms) :: suf))) $$ [Hl']
+  · iapply hcall.mp
+    iexact Hl'
+  icases Hopen with ⟨Hc, Hl⟩
+  have hnxt := linked_cons (GF := GF) c nxt en mn
+    (mid :: rest ++ (r, er, mr) :: (s, es, ms) :: suf)
+  rw [show chainHead (mid :: rest ++ (r, er, mr) :: (s, es, ms) :: suf) = mid.1 from by
+    simp [chainHead]] at hnxt
+  ihave Hnxt :
+      iprop(nxt ↦ linkedNode en mn mid.1 c ∗
+        linked nxt (mid :: rest ++ (r, er, mr) :: (s, es, ms) :: suf)) $$ [Hl]
+  · iapply hnxt.mp
+    iexact Hl
+  icases Hnxt with ⟨Hn, Hl⟩
+  have hfollow : chainHead ((r, er, mr) :: (s, es, ms) :: suf) = r := rfl
+  ihave Hgap :=
+    linked_follow_open (GF := GF) nxt r mid rest
+      ((r, er, mr) :: (s, es, ms) :: suf) hfollow $$ Hl
+  icases Hgap with ⟨Hlast, Htail, Hback⟩
+  have hret := linked_cons (GF := GF) (lastNode mid rest).1 r er mr ((s, es, ms) :: suf)
+  rw [show chainHead ((s, es, ms) :: suf) = s from rfl] at hret
+  ihave Hret :
+      iprop(r ↦ linkedNode er mr s (lastNode mid rest).1 ∗
+        linked r ((s, es, ms) :: suf)) $$ [Htail]
+  · iapply hret.mp
+    iexact Htail
+  icases Hret with ⟨Hr, Hsuf⟩
+  ihave Hs :
+      iprop(s ↦ linkedNode es ms (chainHead suf) r ∗ linked s suf) $$ [Hsuf]
+  · iapply (linked_cons (GF := GF) r s es ms suf).mp
+    iexact Hsuf
+  icases Hs with ⟨Hs, Hsuf⟩
+  wp_apply (lift_sep_more pred vp c nxt r (lastNode mid rest).1 s ec
+      (linkedNode en mn mid.1 c)
+      (linkedNode er mr s (lastNode mid rest).1)
+      (linkedNode (lastNode mid rest).2.1 (lastNode mid rest).2.2 r
+        (prevOfLast nxt mid rest))
+      (linkedNode es ms (chainHead suf) r)
+      hs rfl rfl rfl rfl rfl
+      h1 h2 h3 h4 h4s h5 h6 h7 h7s h8 h9 h9s h10 h10s h11) $$ [Hp Hc Hn Hr Hlast Hs]
+  · iframe
+  iintro ⟨Hp, Hc, Hn, Hr, Hlast, Hs⟩
+  iapply HΦ
+  iframe Hp Hc Hr
+  ihave Hn' : nxt ↦ linkedNode en mn mid.1 pred $$ [Hn]
+  · simp only [linkedNode]
+    iexact Hn
+  ihave Hlast' :
+      (lastNode mid rest).1 ↦
+        linkedNode (lastNode mid rest).2.1 (lastNode mid rest).2.2 s
+          (prevOfLast nxt mid rest) $$ [Hlast]
+  · simp only [linkedNode]
+    iexact Hlast
+  ihave Hs' : s ↦ linkedNode es ms (chainHead suf) (lastNode mid rest).1 $$ [Hs]
+  · simp only [linkedNode]
+    iexact Hs
+  ihave Hsuf' : linked (lastNode mid rest).1 ((s, es, ms) :: suf) $$ [Hs' Hsuf]
+  · iapply (linked_cons (GF := GF) (lastNode mid rest).1 s es ms suf).mpr
+    iframe Hs' Hsuf
+  have hnew : chainHead ((s, es, ms) :: suf) = s := rfl
+  ispecialize Hback $$ %s %((s, es, ms) :: suf) %hnew Hlast' Hsuf'
+  have hcons := linked_cons (GF := GF) pred nxt en mn (mid :: rest ++ (s, es, ms) :: suf)
+  rw [show chainHead (mid :: rest ++ (s, es, ms) :: suf) = mid.1 from by
+    simp [chainHead]] at hcons
+  ihave Hback' : linked nxt (mid :: rest ++ (s, es, ms) :: suf) $$ [Hback]
+  · simp only [List.cons_append]
+    iexact Hback
+  ihave Hchain :
+      linked pred ((nxt, en, mn) :: mid :: rest ++ (s, es, ms) :: suf) $$ [Hn' Hback']
+  · rw [show (nxt, en, mn) :: mid :: rest ++ (s, es, ms) :: suf =
+        (nxt, en, mn) :: (mid :: rest ++ (s, es, ms) :: suf) by simp]
+    iapply hcons.mpr
+    iframe Hn' Hback'
+  iexact Hchain
+
+/-- `lift` of a gap of two or more nodes, for any suffix after the return. -/
+theorem lift_gap (pred : Loc) (vp : node) (c nxt r : Loc)
+    (ec en er : entry) (mn mr : Loc)
+    (mid : Loc × entry × Loc) (rest suf : List (Loc × entry × Loc))
+    (hnext : vp.next' = c)
+    (h1 : c ≠ pred) (h2 : c ≠ nxt) (h3 : c ≠ r)
+    (h4 : c ≠ (lastNode mid rest).1)
+    (h5 : pred ≠ nxt) (h6 : pred ≠ r) (h7 : pred ≠ (lastNode mid rest).1)
+    (h8 : nxt ≠ r) (h9 : nxt ≠ (lastNode mid rest).1)
+    (h10 : r ≠ (lastNode mid rest).1)
+    (hsuf : chainHead suf ≠ null →
+      c ≠ chainHead suf ∧ pred ≠ chainHead suf ∧ nxt ≠ chainHead suf ∧
+      r ≠ chainHead suf ∧ (lastNode mid rest).1 ≠ chainHead suf) :
+    {{ (pred ↦ vp ∗
+        linked pred ((c, ec, r) :: (nxt, en, mn) :: mid :: rest ++ (r, er, mr) :: suf) :
+        IProp GF) }}
+      (App (Val (@! lift)) (Val #c))
+    {{ RET #();
+        pred ↦ ({ vp with next' := nxt } : node) ∗
+        linked pred ((nxt, en, mn) :: mid :: rest ++ suf) ∗
+        c ↦ linkedNode ec r nxt pred ∗
+        r ↦ linkedNode er mr (chainHead suf) (lastNode mid rest).1 }} := by
+  cases suf with
+  | nil =>
+    simp only [chainHead, List.append_nil]
+    iapply (lift_gap_end pred vp c nxt r ec en er mn mr mid rest hnext
+      h1 h2 h3 h4 h5 h6 h7 h8 h9 h10)
+  | cons hd suf =>
+    obtain ⟨s, es, ms⟩ := hd
+    have hshead : chainHead ((s, es, ms) :: suf) = s := rfl
+    iintro %Φ ⟨Hp, Hl⟩ HΦ
+    have hmem : s ∈
+        ((c, ec, r) :: (nxt, en, mn) :: mid :: rest ++
+          (r, er, mr) :: (s, es, ms) :: suf).map (·.1) := by
+      simp
+    ihave Hbor :=
+      linked_borrow (GF := GF) s pred
+        ((c, ec, r) :: (nxt, en, mn) :: mid :: rest ++
+          (r, er, mr) :: (s, es, ms) :: suf) hmem $$ Hl
+    icases Hbor with ⟨%vs, Hs, Hback⟩
+    ihave %hs := typedPointsto_not_null s vs _ $$ Hs
+    ispecialize Hback $$ Hs
+    have hne : chainHead ((s, es, ms) :: suf) ≠ null := by
+      simpa [chainHead] using hs
+    obtain ⟨hcs, hps, hns, hrs, hls⟩ := hsuf hne
+    wp_apply (lift_gap_more pred vp c nxt r s ec en er es mn mr ms mid rest suf
+      hnext hs h1 h2 h3 h4 hcs h5 h6 h7 hps h8 h9 hns h10 hrs hls) $$ [Hp Hback]
+    · iframe Hp Hback
+    iintro ⟨Hp, Hl, Hc, Hr⟩
+    iapply HΦ
+    simp only [chainHead]
+    iframe
+
+/-- `unlift` when two or more nodes sit between the call and its return, and
+the return is the end of the chain. -/
+theorem unlift_gap_end (pred : Loc) (vp : node) (c nxt r : Loc)
+    (ec en er : entry) (mn mr : Loc)
+    (mid : Loc × entry × Loc) (rest : List (Loc × entry × Loc))
+    (h1 : c ≠ pred) (h2 : c ≠ nxt) (h3 : c ≠ r)
+    (h4 : c ≠ (lastNode mid rest).1)
+    (h5 : pred ≠ nxt) (h6 : pred ≠ r) (h7 : pred ≠ (lastNode mid rest).1)
+    (h8 : nxt ≠ r) (h9 : nxt ≠ (lastNode mid rest).1)
+    (h10 : r ≠ (lastNode mid rest).1) :
+    {{ (pred ↦ ({ vp with next' := nxt } : node) ∗
+        linked pred ((nxt, en, mn) :: mid :: rest) ∗
+        c ↦ linkedNode ec r nxt pred ∗
+        r ↦ linkedNode er mr null (lastNode mid rest).1 : IProp GF) }}
+      (App (Val (@! unlift)) (Val #c))
+    {{ RET #();
+        pred ↦ ({ vp with next' := c } : node) ∗
+        linked pred ((c, ec, r) :: (nxt, en, mn) :: mid :: rest ++ [(r, er, mr)]) }} := by
+  iintro %Φ ⟨Hp, Hl, Hc, Hr⟩ HΦ
+  have hnxt := linked_cons (GF := GF) pred nxt en mn (mid :: rest)
+  rw [show chainHead (mid :: rest) = mid.1 from by simp [chainHead]] at hnxt
+  ihave Hnxt :
+      iprop(nxt ↦ linkedNode en mn mid.1 pred ∗ linked nxt (mid :: rest)) $$ [Hl]
+  · iapply hnxt.mp
+    iexact Hl
+  icases Hnxt with ⟨Hn, Hl⟩
+  ihave Hl' : linked nxt (mid :: rest ++ []) $$ [Hl]
+  · simp only [List.append_nil]
+    iexact Hl
+  have hfollow : chainHead ([] : List (Loc × entry × Loc)) = null := rfl
+  ihave Hgap :=
+    linked_follow_open (GF := GF) nxt null mid rest [] hfollow $$ Hl'
+  icases Hgap with ⟨Hlast, -, Hback⟩
+  wp_apply (unlift_sep_end pred ({ vp with next' := nxt } : node) c nxt r
+      (lastNode mid rest).1 ec
+      (linkedNode en mn mid.1 pred)
+      (linkedNode er mr null (lastNode mid rest).1)
+      (linkedNode (lastNode mid rest).2.1 (lastNode mid rest).2.2 null
+        (prevOfLast nxt mid rest))
+      rfl rfl rfl rfl rfl
+      h1 h2 h3 h4 h5 h6 h7 h8 h9 h10) $$ [Hp Hc Hn Hr Hlast]
+  · iframe
+  iintro ⟨Hp, Hc, Hn, Hr, Hlast⟩
+  iapply HΦ
+  ihave Hp' : pred ↦ ({ vp with next' := c } : node) $$ [Hp]
+  · simp only [linkedNode]
+    iexact Hp
+  iframe Hp'
+  ihave Hn' : nxt ↦ linkedNode en mn mid.1 c $$ [Hn]
+  · simp only [linkedNode]
+    iexact Hn
+  ihave Hlast' :
+      (lastNode mid rest).1 ↦
+        linkedNode (lastNode mid rest).2.1 (lastNode mid rest).2.2 r
+          (prevOfLast nxt mid rest) $$ [Hlast]
+  · simp only [linkedNode]
+    iexact Hlast
+  ihave Hret : linked (lastNode mid rest).1 [(r, er, mr)] $$ [Hr]
+  · have hret := linked_cons (GF := GF) (lastNode mid rest).1 r er mr []
+    rw [show chainHead ([] : List (Loc × entry × Loc)) = null from rfl] at hret
+    iapply hret.mpr
+    iframe Hr
+    simp only [linked]
+    itrivial
+  have hnew : chainHead [(r, er, mr)] = r := rfl
+  ispecialize Hback $$ %r %([(r, er, mr)]) %hnew Hlast' Hret
+  ihave Hgap' : linked nxt (mid :: rest ++ [(r, er, mr)]) $$ [Hback]
+  · simp only [List.cons_append]
+    iexact Hback
+  have hcall := linked_cons (GF := GF) pred c ec r
+    ((nxt, en, mn) :: (mid :: rest ++ [(r, er, mr)]))
+  rw [show chainHead ((nxt, en, mn) :: (mid :: rest ++ [(r, er, mr)])) = nxt from rfl] at hcall
+  ihave Htail :
+      linked c ((nxt, en, mn) :: (mid :: rest ++ [(r, er, mr)])) $$ [Hn' Hgap']
+  · have hcons := linked_cons (GF := GF) c nxt en mn (mid :: rest ++ [(r, er, mr)])
+    rw [show chainHead (mid :: rest ++ [(r, er, mr)]) = mid.1 from by
+      simp [chainHead]] at hcons
+    iapply hcons.mpr
+    iframe Hn' Hgap'
+  ihave Hfull :
+      linked pred ((c, ec, r) :: (nxt, en, mn) :: mid :: rest ++ [(r, er, mr)]) $$
+        [Hc Htail]
+  · rw [show (c, ec, r) :: (nxt, en, mn) :: mid :: rest ++ [(r, er, mr)] =
+        (c, ec, r) :: ((nxt, en, mn) :: (mid :: rest ++ [(r, er, mr)])) by simp]
+    iapply hcall.mpr
+    iframe Hc Htail
+  iexact Hfull
+
+/-- `unlift` when two or more nodes sit between the call and its return, and a
+node follows the return. -/
+theorem unlift_gap_more (pred : Loc) (vp : node) (c nxt r s : Loc)
+    (ec en er es : entry) (mn mr ms : Loc)
+    (mid : Loc × entry × Loc) (rest suf : List (Loc × entry × Loc))
+    (hs : s ≠ null)
+    (h1 : c ≠ pred) (h2 : c ≠ nxt) (h3 : c ≠ r)
+    (h4 : c ≠ (lastNode mid rest).1) (h4s : c ≠ s)
+    (h5 : pred ≠ nxt) (h6 : pred ≠ r) (h7 : pred ≠ (lastNode mid rest).1)
+    (h7s : pred ≠ s)
+    (h8 : nxt ≠ r) (h9 : nxt ≠ (lastNode mid rest).1) (h9s : nxt ≠ s)
+    (h10 : r ≠ (lastNode mid rest).1) (h10s : r ≠ s)
+    (h11 : (lastNode mid rest).1 ≠ s) :
+    {{ (pred ↦ ({ vp with next' := nxt } : node) ∗
+        linked pred ((nxt, en, mn) :: mid :: rest ++ (s, es, ms) :: suf) ∗
+        c ↦ linkedNode ec r nxt pred ∗
+        r ↦ linkedNode er mr s (lastNode mid rest).1 : IProp GF) }}
+      (App (Val (@! unlift)) (Val #c))
+    {{ RET #();
+        pred ↦ ({ vp with next' := c } : node) ∗
+        linked pred ((c, ec, r) :: (nxt, en, mn) :: mid :: rest ++
+          (r, er, mr) :: (s, es, ms) :: suf) }} := by
+  iintro %Φ ⟨Hp, Hl, Hc, Hr⟩ HΦ
+  have hnxt := linked_cons (GF := GF) pred nxt en mn (mid :: rest ++ (s, es, ms) :: suf)
+  rw [show chainHead (mid :: rest ++ (s, es, ms) :: suf) = mid.1 from by
+    simp [chainHead]] at hnxt
+  ihave Hl0 :
+      linked pred ((nxt, en, mn) :: (mid :: rest ++ (s, es, ms) :: suf)) $$ [Hl]
+  · simp [List.cons_append]
+    iexact Hl
+  ihave Hnxt :
+      iprop(nxt ↦ linkedNode en mn mid.1 pred ∗
+        linked nxt (mid :: rest ++ (s, es, ms) :: suf)) $$ [Hl0]
+  · iapply hnxt.mp
+    iexact Hl0
+  icases Hnxt with ⟨Hn, Hl⟩
+  have hfollow : chainHead ((s, es, ms) :: suf) = s := rfl
+  ihave Hgap :=
+    linked_follow_open (GF := GF) nxt s mid rest ((s, es, ms) :: suf) hfollow $$ Hl
+  icases Hgap with ⟨Hlast, Htail, Hback⟩
+  ihave Hs :
+      iprop(s ↦ linkedNode es ms (chainHead suf) (lastNode mid rest).1 ∗
+        linked s suf) $$ [Htail]
+  · iapply (linked_cons (GF := GF) (lastNode mid rest).1 s es ms suf).mp
+    iexact Htail
+  icases Hs with ⟨Hs, Hsuf⟩
+  wp_apply (unlift_sep_more pred ({ vp with next' := nxt } : node) c nxt r
+      (lastNode mid rest).1 s ec
+      (linkedNode en mn mid.1 pred)
+      (linkedNode er mr s (lastNode mid rest).1)
+      (linkedNode (lastNode mid rest).2.1 (lastNode mid rest).2.2 s
+        (prevOfLast nxt mid rest))
+      (linkedNode es ms (chainHead suf) (lastNode mid rest).1)
+      hs rfl rfl rfl rfl rfl
+      h1 h2 h3 h4 h4s h5 h6 h7 h7s h8 h9 h9s h10 h10s h11) $$ [Hp Hc Hn Hr Hlast Hs]
+  · iframe
+  iintro ⟨Hp, Hc, Hn, Hr, Hlast, Hs⟩
+  iapply HΦ
+  ihave Hp' : pred ↦ ({ vp with next' := c } : node) $$ [Hp]
+  · simp only [linkedNode]
+    iexact Hp
+  iframe Hp'
+  ihave Hn' : nxt ↦ linkedNode en mn mid.1 c $$ [Hn]
+  · simp only [linkedNode]
+    iexact Hn
+  ihave Hlast' :
+      (lastNode mid rest).1 ↦
+        linkedNode (lastNode mid rest).2.1 (lastNode mid rest).2.2 r
+          (prevOfLast nxt mid rest) $$ [Hlast]
+  · simp only [linkedNode]
+    iexact Hlast
+  ihave Hs' : s ↦ linkedNode es ms (chainHead suf) r $$ [Hs]
+  · simp only [linkedNode]
+    iexact Hs
+  ihave Hsuf' : linked r ((s, es, ms) :: suf) $$ [Hs' Hsuf]
+  · iapply (linked_cons (GF := GF) r s es ms suf).mpr
+    iframe Hs' Hsuf
+  ihave Hret : linked (lastNode mid rest).1 ((r, er, mr) :: (s, es, ms) :: suf) $$
+      [Hr Hsuf']
+  · have hret := linked_cons (GF := GF) (lastNode mid rest).1 r er mr ((s, es, ms) :: suf)
+    rw [show chainHead ((s, es, ms) :: suf) = s from rfl] at hret
+    iapply hret.mpr
+    iframe Hr Hsuf'
+  have hnew : chainHead ((r, er, mr) :: (s, es, ms) :: suf) = r := rfl
+  ispecialize Hback $$ %r %((r, er, mr) :: (s, es, ms) :: suf) %hnew Hlast' Hret
+  ihave Hgap' : linked nxt (mid :: rest ++ (r, er, mr) :: (s, es, ms) :: suf) $$ [Hback]
+  · simp only [List.cons_append]
+    iexact Hback
+  have hcall := linked_cons (GF := GF) pred c ec r
+    ((nxt, en, mn) :: (mid :: rest ++ (r, er, mr) :: (s, es, ms) :: suf))
+  rw [show chainHead ((nxt, en, mn) ::
+      (mid :: rest ++ (r, er, mr) :: (s, es, ms) :: suf)) = nxt from rfl] at hcall
+  ihave Htail :
+      linked c ((nxt, en, mn) ::
+        (mid :: rest ++ (r, er, mr) :: (s, es, ms) :: suf)) $$ [Hn' Hgap']
+  · have hcons := linked_cons (GF := GF) c nxt en mn
+      (mid :: rest ++ (r, er, mr) :: (s, es, ms) :: suf)
+    rw [show chainHead (mid :: rest ++ (r, er, mr) :: (s, es, ms) :: suf) = mid.1 from by
+      simp [chainHead]] at hcons
+    iapply hcons.mpr
+    iframe Hn' Hgap'
+  ihave Hfull :
+      linked pred ((c, ec, r) :: (nxt, en, mn) :: mid :: rest ++
+        (r, er, mr) :: (s, es, ms) :: suf) $$ [Hc Htail]
+  · rw [show (c, ec, r) :: (nxt, en, mn) :: mid :: rest ++
+        (r, er, mr) :: (s, es, ms) :: suf =
+        (c, ec, r) :: ((nxt, en, mn) ::
+          (mid :: rest ++ (r, er, mr) :: (s, es, ms) :: suf)) by simp]
+    iapply hcall.mpr
+    iframe Hc Htail
+  iexact Hfull
+
+/-- `unlift` of a gap of two or more nodes, for any suffix after the return. -/
+theorem unlift_gap (pred : Loc) (vp : node) (c nxt r : Loc)
+    (ec en er : entry) (mn mr : Loc)
+    (mid : Loc × entry × Loc) (rest suf : List (Loc × entry × Loc))
+    (h1 : c ≠ pred) (h2 : c ≠ nxt) (h3 : c ≠ r)
+    (h4 : c ≠ (lastNode mid rest).1)
+    (h5 : pred ≠ nxt) (h6 : pred ≠ r) (h7 : pred ≠ (lastNode mid rest).1)
+    (h8 : nxt ≠ r) (h9 : nxt ≠ (lastNode mid rest).1)
+    (h10 : r ≠ (lastNode mid rest).1)
+    (hsuf : chainHead suf ≠ null →
+      c ≠ chainHead suf ∧ pred ≠ chainHead suf ∧ nxt ≠ chainHead suf ∧
+      r ≠ chainHead suf ∧ (lastNode mid rest).1 ≠ chainHead suf) :
+    {{ (pred ↦ ({ vp with next' := nxt } : node) ∗
+        linked pred ((nxt, en, mn) :: mid :: rest ++ suf) ∗
+        c ↦ linkedNode ec r nxt pred ∗
+        r ↦ linkedNode er mr (chainHead suf) (lastNode mid rest).1 : IProp GF) }}
+      (App (Val (@! unlift)) (Val #c))
+    {{ RET #();
+        pred ↦ ({ vp with next' := c } : node) ∗
+        linked pred ((c, ec, r) :: (nxt, en, mn) :: mid :: rest ++
+          (r, er, mr) :: suf) }} := by
+  cases suf with
+  | nil =>
+    simp only [chainHead, List.append_nil]
+    iapply (unlift_gap_end pred vp c nxt r ec en er mn mr mid rest
+      h1 h2 h3 h4 h5 h6 h7 h8 h9 h10)
+  | cons hd suf =>
+    obtain ⟨s, es, ms⟩ := hd
+    iintro %Φ ⟨Hp, Hl, Hc, Hr⟩ HΦ
+    have hmem : s ∈
+        ((nxt, en, mn) :: mid :: rest ++ (s, es, ms) :: suf).map (·.1) := by
+      simp
+    ihave Hbor :=
+      linked_borrow (GF := GF) s pred
+        ((nxt, en, mn) :: mid :: rest ++ (s, es, ms) :: suf) hmem $$ Hl
+    icases Hbor with ⟨%vs, Hs, Hback⟩
+    ihave %hs := typedPointsto_not_null s vs _ $$ Hs
+    ispecialize Hback $$ Hs
+    have hne : chainHead ((s, es, ms) :: suf) ≠ null := by
+      simpa [chainHead] using hs
+    obtain ⟨hcs, hps, hns, hrs, hls⟩ := hsuf hne
+    wp_apply (unlift_gap_more pred vp c nxt r s ec en er es mn mr ms mid rest suf
+      hs h1 h2 h3 h4 hcs h5 h6 h7 hps h8 h9 hns h10 hrs hls) $$ [Hp Hback Hc Hr]
+    · iframe
+    iintro ⟨Hp, Hl⟩
+    iapply HΦ
+    iframe
 
 end wp
 end heap

@@ -47,9 +47,9 @@ Holt's neighbour map on this tree's `linked` list, and `nodesOwn_linked`
 shows that map is `linked`. `lift_adjacent_list` and `unlift_adjacent_list`
 are the pointer updates when the return is the call's next node, for an
 arbitrary suffix. `lift_one_end`, `lift_one_more`, and `lift_one_list` cover
-a single node between the call and its return. `linked_last` and
-`linked_gap_last` open the last node of a longer gap. A longer gap is still
-`lift_gap` and `unlift_gap`.
+a single node between the call and its return. `linked_follow_open` opens the
+last node of a longer gap and puts it back with a new `next`. `lift_gap` and
+`unlift_gap` are that case for any suffix after the return.
 
 Copyright (c) 2026 Upamanyu Sharma
 
