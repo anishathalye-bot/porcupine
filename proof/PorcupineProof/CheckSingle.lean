@@ -132,8 +132,9 @@ noncomputable def checkSingle_pop_nil_go {α : Sort _} : α := by sorry
 
 /-- The `if ok` arm. At a nonempty prefix, `StepContext` runs and a refusal
 advances the cursor. At the first node, `linearized.set` and `cacheKey` have
-run, and `cacheContains` has run on the empty bucket. Remaining goal: the
-empty bucket must return false, then `lift` and the cache insert. -/
+run, and `cacheContains` returns false on the empty bucket. Remaining goal:
+clone the bitset, insert the cache entry, push the call, `lift`, and
+`entry = headEntry.next`. -/
 noncomputable def checkSingle_call_branch_go {α : Sort _} : α := by sorry
 
 /-- The first entry of an unlifted history, when that entry is a call. -/
@@ -944,7 +945,12 @@ theorem checkSingle.wp_proof : checkSingle.spec (GF := GF) (hG := hG) :=
                     · iexact Heq
                     · iapply BigSepL.bigSepL_nil.2
                       itrivial
-                  iintro %hit ⟨Hbk, _, Hlin, Hst', _⟩
+                  iintro %hit ⟨Hbk, _, Hlin, Hst', _, %hfalse⟩
+                  have hhit : hit = false := hfalse rfl
+                  subst hhit
+                  wp_pures
+                  -- Remaining goal: clone the bitset, insert the cache entry,
+                  -- push the call, `lift`, and `entry = headEntry.next`.
                   exact checkSingle_call_branch_go
                 · exact absurd Hbad (by decide)
         · iunfold errNil at Herr
