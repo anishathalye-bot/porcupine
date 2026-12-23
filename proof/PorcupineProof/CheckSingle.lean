@@ -64,9 +64,51 @@ def errNil : GoInterface → IProp GF
       (App (Val #(methods i.ty go!"Err" i.v)) (Val #()))
       {{ RET #(GoInterface.nil); True }})
 
+/-- `Equal(a, b)` returns `true` only for one abstract state. Both values come back.
+This is the fact `cacheContains` needs. Holt states it as `equalSpec`. -/
+abbrev equalFact (rep : GoInterface → σ → IProp GF) (f : GoFunc) : IProp GF :=
+  iprop(∀ (v w : GoInterface) (s t : σ),
+    {{ (rep v s ∗ rep w t : IProp GF) }}
+      (App (App (Val #f) (Val #v)) (Val #w))
+    {{ (b : Bool), RET #b; rep v s ∗ rep w t ∗ ⌜b = true → s = t⌝ }})
+
+instance equalFact_persistent (rep : GoInterface → σ → IProp GF) (f : GoFunc) :
+    Persistent (equalFact (GF := GF) rep f) := by
+  unfold equalFact
+  infer_instance
+
+/-- `Hash(state)` returns some hash and gives the state back. This is the fact
+`cacheKey` needs when `Hash` is not nil. Holt states it as `hashSpec`. -/
+abbrev hashFact (rep : GoInterface → σ → IProp GF) (f : GoFunc) : IProp GF :=
+  iprop(∀ (v : GoInterface) (s : σ),
+    {{ (rep v s : IProp GF) }}
+      (App (Val #f) (Val #v))
+    {{ (x : w64), RET #x; rep v s }})
+
+instance hashFact_persistent (rep : GoInterface → σ → IProp GF) (f : GoFunc) :
+    Persistent (hashFact (GF := GF) rep f) := by
+  unfold hashFact
+  infer_instance
+
+/-- `Equal` is not nil, and `Hash` is nil or satisfies `hashCall`. Holt's `isEqHash`. -/
+abbrev isEqHash (rep : GoInterface → σ → IProp GF) (m : Model) : IProp GF :=
+  iprop(⌜m.Equal' ≠ func.nil⌝ ∗ equalFact rep m.Equal' ∗
+    (⌜m.Hash' = func.nil⌝ ∨ hashFact rep m.Hash'))
+
+instance isEqHash_persistent (rep : GoInterface → σ → IProp GF) (m : Model) :
+    Persistent (isEqHash (GF := GF) rep m) := by
+  unfold isEqHash
+  infer_instance
+
 /-- `checkSingle` returns `true` iff `h` is linearizable. The history slice is the
 Go entries `historyOf` reads, and those entries are a legal history (`EntriesOk`).
-`Init` and `StepContext` are the caller's model: `initCall` and `stepCtxCall`. -/
+
+The precondition was `hist ↦ goes ∗ initCall ∗ stepCtxCall ∗ errNil`. It is now
+those four and `isEqHash`: `Equal` is not nil and satisfies `equalFact`, and
+`Hash` is nil or satisfies `hashFact`. `cacheKey` and `cacheContains` need those
+facts. Holt's `isModelFilled` is `initSpec ∗ stepCtxSpec ∗ isEqHash`; this spec
+keeps `initCall` and `stepCtxCall` and adds the same `isEqHash`. The post is
+unchanged. -/
 abbrev checkSingle.spec : Prop :=
   ∀ {σ α : Type} (M : SeqModel σ α) (h : List (Op α))
     (rep : GoInterface → σ → IProp GF)
@@ -74,7 +116,8 @@ abbrev checkSingle.spec : Prop :=
     (hist : GoSlice) (goes : List entry) (part : Bool) (dq : DFrac),
     EntriesOk h (historyOf goes) →
     {{ (hist ↦*{dq} goes ∗ initCall rep model.Init' M.init ∗
-        stepCtxCall rep M model.StepContext' ∗ errNil ctx : IProp GF) }}
+        stepCtxCall rep M model.StepContext' ∗ errNil ctx ∗
+        isEqHash rep model : IProp GF) }}
       (App (App (App (App (Val (@! checkSingle)) (Val #ctx)) (Val #model)) (Val #hist))
         (Val #part))
     {{ (b : Bool) (lin : GoSlice), RET (PairV #b #lin);
@@ -118,7 +161,7 @@ re-enters the loop at that node (`p = 1`). The remaining holes are
 `checkSingle_later_go`. -/
 theorem checkSingle.wp_proof : checkSingle.spec (GF := GF) (hG := hG) :=
     fun M h rep ctx model hist goes _ dq hes => by
-  wp_start as ⟨Hhist, #Hinit, #Hstep, Herr⟩
+  wp_start as ⟨Hhist, #Hinit, #Hstep, Herr, #HeqHash⟩
   wp_auto
   wp_apply (makeLinkedEntries.wp_proof (GF := GF) (hG := hG) hist goes dq) $$ [Hhist]
       as %root ⟨Hhist, %ns, Hl, %Hok⟩
