@@ -1061,9 +1061,114 @@ theorem lift_one_list (pred : Loc) (vp : node) (c m r : Loc) (ec em er : entry) 
     iapply (linked_cons (GF := GF) m s es ms suf).mpr
     iframe Hs' Hrest
 
+/-- The last node of a nonempty list. -/
+def lastNode (x : Loc × entry × Loc) (xs : List (Loc × entry × Loc)) : Loc × entry × Loc :=
+  (x :: xs).getLast (by simp)
+
+theorem lastNode_singleton (x : Loc × entry × Loc) : lastNode x [] = x := rfl
+
+theorem lastNode_cons (x y : Loc × entry × Loc) (ys : List (Loc × entry × Loc)) :
+    lastNode x (y :: ys) = lastNode y ys := by
+  simp [lastNode, List.getLast_cons]
+
+/-- The node before the last, or `start` when the list has one node. -/
+def prevOfLast (start : Loc) (x : Loc × entry × Loc) :
+    List (Loc × entry × Loc) → Loc
+  | [] => start
+  | y :: ys => prevOfLast x.1 y ys
+
+/-- Split off the last node of a nonempty chain. The wand puts that node back. -/
+theorem linked_last (start : Loc) (x : Loc × entry × Loc)
+    (xs : List (Loc × entry × Loc)) :
+    linked (GF := GF) start (x :: xs) ⊢
+      (lastNode x xs).1 ↦
+        linkedNode (lastNode x xs).2.1 (lastNode x xs).2.2 null (prevOfLast start x xs) ∗
+      ((lastNode x xs).1 ↦
+          linkedNode (lastNode x xs).2.1 (lastNode x xs).2.2 null (prevOfLast start x xs) -∗
+        linked start (x :: xs)) := by
+  induction xs generalizing start x with
+  | nil =>
+    simp only [lastNode_singleton, prevOfLast, linked, chainHead]
+    iintro ⟨Hx, Hnil⟩
+    iframe Hx
+    iintro Hx
+    iframe Hx Hnil
+  | cons y ys ih =>
+    simp only [lastNode_cons, prevOfLast]
+    iintro H
+    ihave Hopen :
+        iprop(x.1 ↦ linkedNode x.2.1 x.2.2 (chainHead (y :: ys)) start ∗
+          linked x.1 (y :: ys)) $$ [H]
+    · have h := linked_cons (GF := GF) start x.1 x.2.1 x.2.2 (y :: ys)
+      rw [show (x.1, x.2.1, x.2.2) = x from rfl] at h
+      iapply h.mp
+      iexact H
+    icases Hopen with ⟨Hx, Hrest⟩
+    ihave Hlast := ih (start := x.1) (x := y) $$ Hrest
+    icases Hlast with ⟨Hlast, Hback⟩
+    iframe Hlast
+    iintro Hlast
+    ispecialize Hback $$ Hlast
+    have h := linked_cons (GF := GF) start x.1 x.2.1 x.2.2 (y :: ys)
+    rw [show (x.1, x.2.1, x.2.2) = x from rfl] at h
+    iapply h.mpr
+    iframe Hx Hback
+
+/-- The last node of a nonempty gap, whose `next` is the following node. -/
+theorem linked_gap_last (start follow : Loc) (x : Loc × entry × Loc)
+    (xs : List (Loc × entry × Loc)) (tail : List (Loc × entry × Loc))
+    (hfollow : chainHead tail = follow) :
+    linked (GF := GF) start (x :: xs ++ tail) ⊢
+      (lastNode x xs).1 ↦
+        linkedNode (lastNode x xs).2.1 (lastNode x xs).2.2 follow (prevOfLast start x xs) ∗
+      ((lastNode x xs).1 ↦
+          linkedNode (lastNode x xs).2.1 (lastNode x xs).2.2 follow (prevOfLast start x xs) -∗
+        linked start (x :: xs ++ tail)) := by
+  induction xs generalizing start x with
+  | nil =>
+    simp only [lastNode_singleton, prevOfLast, List.cons_append, List.nil_append]
+    have h := linked_cons (GF := GF) start x.1 x.2.1 x.2.2 tail
+    rw [hfollow] at h
+    rw [show (x.1, x.2.1, x.2.2) = x from rfl] at h
+    iintro H
+    ihave Hopen := h.mp $$ H
+    icases Hopen with ⟨Hx, Htail⟩
+    iframe Hx
+    iintro Hx
+    iapply h.mpr
+    iframe Hx Htail
+  | cons y ys ih =>
+    simp only [lastNode_cons, prevOfLast, List.cons_append]
+    iintro H
+    ihave Hopen :
+        iprop(x.1 ↦ linkedNode x.2.1 x.2.2 (chainHead (y :: (ys ++ tail))) start ∗
+          linked x.1 (y :: (ys ++ tail))) $$ [H]
+    · have h := linked_cons (GF := GF) start x.1 x.2.1 x.2.2 (y :: (ys ++ tail))
+      rw [show (x.1, x.2.1, x.2.2) = x from rfl] at h
+      iapply h.mp
+      iexact H
+    icases Hopen with ⟨Hx, Hrest⟩
+    ihave Hrest' : linked x.1 (y :: ys ++ tail) $$ [Hrest]
+    · simp only [List.cons_append]
+      iexact Hrest
+    ihave Hlast := ih (start := x.1) (x := y) $$ Hrest'
+    icases Hlast with ⟨Hlast, Hback⟩
+    iframe Hlast
+    iintro Hlast
+    ispecialize Hback $$ Hlast
+    have h := linked_cons (GF := GF) start x.1 x.2.1 x.2.2 (y :: (ys ++ tail))
+    rw [show (x.1, x.2.1, x.2.2) = x from rfl] at h
+    iapply h.mpr
+    iframe Hx
+    simp only [List.cons_append]
+    iexact Hback
+
 /-- The list-level gap of two or more nodes is still open. Remaining goal: from
-`linked pred ((c, ec, r) :: m :: q :: mid ++ (r, er, mr) :: suf)`, split out the
-return's previous node and apply `lift_sep_end` or `lift_sep_more`. -/
+`linked pred ((c, ec, r) :: nxt :: rest ++ (r, er, mr) :: suf)` with `rest`
+nonempty, `linked_gap_last` opens the last gap node, whose `next` is the return.
+The wand restores only that original node. The remaining step is to separate
+the return, apply `lift_sep_end` or `lift_sep_more`, put the last gap node back
+with its new `next`, and rebuild `linked pred (nxt :: rest ++ suf)`. -/
 noncomputable def lift_gap {α : Sort _} : α := by sorry
 
 /-- The list-level unlift of that gap. Remaining goal: the inverse split, then
