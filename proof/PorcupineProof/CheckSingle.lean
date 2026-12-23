@@ -130,9 +130,10 @@ pop the top frame, `bitset.clear`, `unlift` of the current list, and
 nonempty. -/
 noncomputable def checkSingle_pop_nil_go {α : Sort _} : α := by sorry
 
-/-- The `if ok` arm. Remaining goal: the pointer-method call
-`linearized.set(entry.id)`, then `cacheKey` and `cacheContains` from `isEqHash`,
-then `lift` of the current list. -/
+/-- The `if ok` arm. The pointer method is unfolded and the bitset is loaded.
+Remaining goal: the slice method `lin.set(entry.id)`, which needs
+`entry.id / 64 < bsChunks (hist.len / 2)`. Then `cacheKey`, `cacheContains`,
+and `lift`. -/
 noncomputable def checkSingle_call_branch_go {α : Sort _} : α := by sorry
 
 /-- A refusal on the last node. Remaining goal: `entry.next` is nil, and the
@@ -564,11 +565,17 @@ theorem checkSingle.wp_proof : checkSingle.spec (GF := GF) (hG := hG) :=
                 wp_pures
                 wp_load
                 wp_pures
-                -- Remaining goal: `linearized.set(entry.id)`. The call is the
-                -- pointer method `bitset.ty.PointerType.set` on `linearized_ptr`,
-                -- and `bitset.set.spec` is the slice method on the loaded bitset.
-                -- After that call the arm is `cacheKey`, `cacheContains`, and
-                -- `lift` of the current list.
+                wp_bind (App (Val #(methods (go.GoType.PointerType bitset.ty) go!"set" #linearized_ptr))
+                  (Val #hd.2.1.id'))
+                rw [method_unfold (t := go.GoType.PointerType bitset.ty) (m := go!"set")]
+                wp_pures
+                wp_load
+                wp_pures
+                -- Remaining goal: the slice method `lin.set(entry.id)`.
+                -- `bitset.set.spec` needs
+                -- `uint.nat entry.id / 64 < bsChunks (hist.len / 2)`.
+                -- `EntriesOk` gives `entry.id < h.length`, and the slice length
+                -- is `hist.len`, but not `2 * h.length ≤ hist.len`.
                 exact checkSingle_call_branch_go
         · iunfold errNil at Herr
           iexfalso
