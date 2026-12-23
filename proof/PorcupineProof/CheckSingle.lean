@@ -131,8 +131,8 @@ whose match is null, and the nonempty-stack pop (`bitset.clear`, `unlift`,
 noncomputable def checkSingle_pop_nil_go {α : Sort _} : α := by sorry
 
 /-- The `if ok` arm. At a nonempty prefix, `StepContext` runs and a refusal
-advances the cursor. At the first node, `linearized.set` has run. Remaining
-goal: `cacheKey`, `cacheContains`, and `lift`. -/
+advances the cursor. At the first node, `linearized.set` and `cacheKey` have
+run. Remaining goal: `cacheContains`, and `lift` on a cache miss. -/
 noncomputable def checkSingle_call_branch_go {α : Sort _} : α := by sorry
 
 /-- The first entry of an unlifted history, when that entry is a call. -/
@@ -202,6 +202,20 @@ theorem bitset_index_ok {α : Type} {h : List (Op α)} {goes : List entry}
     word
   rw [← hnat] at hdiv
   exact bsChunks_gt _ _ (Nat.lt_of_lt_of_le hid hdiv)
+
+/-- `isEqHash` gives the hash fact `cacheKey` uses. The representation here does
+not depend on a depth index. -/
+theorem modelHash_of_isEqHash {σ : Type} (rep : GoInterface → σ → IProp GF) (m : Model) :
+    isEqHash (GF := GF) rep m ⊢ modelHash (GF := GF) (fun _ => rep) m := by
+  unfold isEqHash modelHash
+  iintro ⟨_, _, Hhash⟩
+  icases Hhash with (Hnil | Hfact)
+  · ileft
+    iexact Hnil
+  · iright
+    unfold hashCall
+    iintro %k %v %s
+    iapply Hfact
 
 /-- The search. `initCall` steps `model.Init`, the sentinel is linked in front of
 the entries, and a nonempty list enters the loop. `errNil` makes `ctx.Err()`
@@ -877,8 +891,28 @@ theorem checkSingle.wp_proof : checkSingle.spec (GF := GF) (hG := hG) :=
                     simpa using bitset_index_ok hes Hlen.1 Hlen.2 hid)) $$ [Hlin]
                 · iframe
                 iintro Hlin
-                -- Remaining goal: `cacheKey`, `cacheContains`, and `lift`.
-                exact checkSingle_call_branch_go
+                wp_pures
+                wp_load
+                wp_pures
+                wp_load
+                wp_pures
+                wp_load
+                wp_pures
+                icases Hres with (⟨_, Hok⟩ | ⟨%Hbad, _⟩)
+                · icases Hok with ⟨%s', Hst', _⟩
+                  ihave Hhash := modelHash_of_isEqHash (GF := GF) rep model $$ HeqHash
+                  wp_bind (App (App (App (Val #(functions cacheKey [])) (Val #model))
+                    (Val #lin)) (Val #st'))
+                  wp_apply (cacheKey.wp_proof (GF := GF) (hG := hG)
+                    (fun _ => rep) model lin
+                    (bsSet (List.replicate (bsChunks (uint.nat (BitVec.sdiv hist.len (W64 2)))) (W64 0))
+                      hd.2.1.id')
+                    (DFrac.own 1) 0 st' s') $$ [Hhash Hlin Hst']
+                  · iframe
+                    iexact Hhash
+                  iintro %key ⟨Hlin, Hst', _⟩
+                  exact checkSingle_call_branch_go
+                · exact absurd Hbad (by decide)
         · iunfold errNil at Herr
           iexfalso
           iexact Herr
