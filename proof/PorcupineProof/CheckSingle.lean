@@ -135,13 +135,27 @@ advances the cursor. At the first node, `linearized.set` and `cacheKey` have
 run, and `cacheContains` returns false on the empty bucket. The miss branch
 clones the bitset, inserts the cache entry, pushes the call, and stores the
 new state. When the return is the next node, `lift_adjacent_list` runs and
-`entry` becomes `headEntry.next`. Remaining: the same lift when the return is
-not adjacent, and re-establishing the loop invariant. `HI` still names the
+`entry` becomes `headEntry.next`. The same happens when one node sits between
+the call and its return. Remaining: `lift_gap`, after the suffix is split at
+the return, and re-establishing the loop invariant. `HI` still names the
 original list, and the framed bitset, cache, calls, and state are still the
 values from loop entry. -/
 noncomputable def checkSingle_call_branch_go {α : Sort _} : α := by sorry
 
-/-- The first entry of an unlifted history, when that entry is a call. -/
+/-- A location in a node list splits the list at the first node with that location. -/
+theorem split_at_loc (m : Loc) :
+    ∀ (xs : List (Loc × entry × Loc)), m ∈ xs.map (·.1) →
+      ∃ pre nd suf, xs = pre ++ nd :: suf ∧ nd.1 = m := by
+  intro xs hm
+  induction xs with
+  | nil => simp at hm
+  | cons x xs ih =>
+    simp only [List.map_cons, List.mem_cons] at hm
+    rcases hm with h | hm
+    · exact ⟨[], x, xs, rfl, h.symm⟩
+    · obtain ⟨pre, nd, suf, hxs, hnd⟩ := ih hm
+      exact ⟨x :: pre, nd, suf, by simp [hxs], hnd⟩
+
 theorem call_at_head {σ α : Type} (_M : SeqModel σ α) (e : entry) (es : List entry)
     (hcall : e.kind' = false) :
     (rem (historyOf (e :: es)) (ids ([] : List (Frame σ))))[0]? =
@@ -1048,8 +1062,46 @@ theorem checkSingle.wp_proof : checkSingle.spec (GF := GF) (hG := hG) :=
                       -- `HI` still names `hd :: rest`, and the framed bitset, cache,
                       -- calls, and state are still the values from loop entry.
                       exact checkSingle_call_branch_go
-                    · -- The return is not adjacent. Remaining: `lift_one_list` and `lift_gap`.
-                      exact checkSingle_call_branch_go
+                    · cases rs with
+                      | nil =>
+                        -- The only later node is not the match.
+                        have : m ∈ [r] := by simpa using hmem
+                        simp only [List.mem_singleton] at this
+                        exact absurd this.symm hadj
+                      | cons mid rs2 =>
+                        by_cases hone : mid.1 = m
+                        · rcases mid with ⟨mc, em, mm⟩
+                          simp only at hone
+                          subst hone
+                          wp_apply (lift_one_list (GF := GF) (hG := hG)
+                            «$a0_ptr»
+                            ({ value' := GoInterface.nil, match' := null, id' := W64 (-1),
+                               next' := c, prev' := null } : node)
+                            c r mc ec er em mr mm rs2 rfl) $$ [Hsent HchainL]
+                          · iframe
+                          iintro ⟨Hsent, Hkept, Hcall, Hret⟩
+                          wp_pures
+                          wp_load
+                          wp_pures
+                          wp_load
+                          wp_pures
+                          wp_store
+                          exact checkSingle_call_branch_go
+                        · -- Two or more nodes sit between the call and its return.
+                          have htail : m ∈ (mid :: rs2).map (·.1) := by
+                            have hm' : m ∈ r :: (mid :: rs2).map (·.1) := by
+                              simpa using hmem
+                            rcases List.mem_cons.mp hm' with h | h
+                            · exact absurd h.symm hadj
+                            · exact h
+                          have hrest : m ∈ rs2.map (·.1) := by
+                            simp only [List.map_cons, List.mem_cons] at htail
+                            rcases htail with h | h
+                            · exact absurd h.symm hone
+                            · exact h
+                          obtain ⟨gap, ret, sufR, hrs, hret⟩ := split_at_loc m rs2 hrest
+                          -- Remaining: distinct node locations, then `lift_gap`.
+                          exact checkSingle_call_branch_go
                 · exact absurd Hbad (by decide)
         · iunfold errNil at Herr
           iexfalso
