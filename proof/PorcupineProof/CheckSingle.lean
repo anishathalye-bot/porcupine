@@ -131,10 +131,8 @@ whose match is null, and the nonempty-stack pop (`bitset.clear`, `unlift`,
 noncomputable def checkSingle_pop_nil_go {α : Sort _} : α := by sorry
 
 /-- The `if ok` arm. At a nonempty prefix, `StepContext` runs and a refusal
-advances the cursor. Remaining goal: the accepted arm, starting at the slice
-method `lin.set(entry.id)`, which needs
-`entry.id / 64 < bsChunks (hist.len / 2)`. Then `cacheKey`, `cacheContains`,
-and `lift`. -/
+advances the cursor. At the first node, `linearized.set` has run. Remaining
+goal: `cacheKey`, `cacheContains`, and `lift`. -/
 noncomputable def checkSingle_call_branch_go {α : Sort _} : α := by sorry
 
 /-- The first entry of an unlifted history, when that entry is a call. -/
@@ -143,6 +141,67 @@ theorem call_at_head {σ α : Type} (_M : SeqModel σ α) (e : entry) (es : List
     (rem (historyOf (e :: es)) (ids ([] : List (Frame σ))))[0]? =
       some (⟨false, uint.nat e.id'⟩ : Entry) := by
   simp [ids, rem, historyOf, theoryOf, hcall]
+
+/-- `EntriesOk` puts both the call and the return of every operation in the
+history, so the entry list has at least two entries per operation. -/
+def bothEvents (n : Nat) : List Entry :=
+  (List.range n).flatMap fun id => [⟨false, id⟩, ⟨true, id⟩]
+
+theorem bothEvents_length (n : Nat) : (bothEvents n).length = 2 * n := by
+  simp [bothEvents, List.length_flatMap, List.length_range]
+  induction n with
+  | zero => simp
+  | succ n ih =>
+    simp [List.range_succ, List.map_append, List.sum_append, ih]
+    omega
+
+theorem bothEvents_nodup (n : Nat) : (bothEvents n).Nodup := by
+  induction n with
+  | zero => simp [bothEvents]
+  | succ n ih =>
+    simp only [bothEvents, List.range_succ, List.flatMap_append, List.flatMap_cons,
+      List.flatMap_nil, List.append_nil]
+    refine List.nodup_append.mpr ⟨ih, by simp, ?_⟩
+    intro a ha b hb
+    simp only [List.mem_flatMap, List.mem_range, List.mem_cons, List.not_mem_nil,
+      or_false] at ha hb
+    obtain ⟨id, hid, ha⟩ := ha
+    rcases hb with rfl | rfl <;> rcases ha with rfl | rfl <;> simp <;> omega
+
+theorem entriesOk_length_ge {α : Type} {h : List (Op α)} {goes : List entry}
+    (hes : EntriesOk h (historyOf goes)) :
+    2 * h.length ≤ goes.length := by
+  have hsub : bothEvents h.length ⊆ historyOf goes := by
+    intro e he
+    simp only [bothEvents, List.mem_flatMap, List.mem_range, List.mem_cons,
+      List.not_mem_nil, or_false] at he
+    obtain ⟨id, hid, he⟩ := he
+    have hid' : e.id < h.length := by
+      rcases he with rfl | rfl <;> exact hid
+    exact (hes.2.1 e).mpr hid'
+  have hlen := (bothEvents_nodup h.length).length_le_of_subset hsub
+  have hhist : (historyOf goes).length = goes.length := by simp [historyOf]
+  rw [bothEvents_length, hhist] at hlen
+  exact hlen
+
+/-- An id below the operation count fits in the bitset of `hist.len / 2` bits,
+once the history has both events of every operation. -/
+theorem bitset_index_ok {α : Type} {h : List (Op α)} {goes : List entry}
+    {hist : GoSlice} (hes : EntriesOk h (historyOf goes))
+    (hlen : goes.length = sint.nat hist.len) (hlen0 : 0 ≤ sint.Z hist.len)
+    {id : Nat} (hid : id < h.length) :
+    id / 64 < bsChunks (uint.nat (BitVec.sdiv hist.len (W64 2))) := by
+  have hge := entriesOk_length_ge hes
+  have hdiv : h.length ≤ sint.nat (BitVec.sdiv hist.len (W64 2)) := by
+    have : sint.nat hist.len / 2 = sint.nat (BitVec.sdiv hist.len (W64 2)) := by
+      word
+    omega
+  have hnat : uint.nat (BitVec.sdiv hist.len (W64 2)) =
+      sint.nat (BitVec.sdiv hist.len (W64 2)) := by
+    have : 0 ≤ sint.Z (BitVec.sdiv hist.len (W64 2)) := by word
+    word
+  rw [← hnat] at hdiv
+  exact bsChunks_gt _ _ (Nat.lt_of_lt_of_le hid hdiv)
 
 /-- The search. `initCall` steps `model.Init`, the sentinel is linked in front of
 the entries, and a nonempty list enters the loop. `errNil` makes `ctx.Err()`
@@ -809,11 +868,16 @@ theorem checkSingle.wp_proof : checkSingle.spec (GF := GF) (hG := hG) :=
                 wp_pures
                 wp_load
                 wp_pures
-                -- Remaining goal: the slice method `lin.set(entry.id)`.
-                -- `bitset.set.spec` needs
-                -- `uint.nat entry.id / 64 < bsChunks (hist.len / 2)`.
-                -- `EntriesOk` gives `entry.id < h.length`, and the slice length
-                -- is `hist.len`, but not `2 * h.length ≤ hist.len`.
+                have hid : uint.nat hd.2.1.id' < h.length := by
+                  rw [heq]
+                  exact hy
+                wp_apply (bitset.set.wp_proof (GF := GF) (hG := hG) lin
+                  (List.replicate (bsChunks (uint.nat (BitVec.sdiv hist.len (W64 2)))) (W64 0))
+                  hd.2.1.id' (by
+                    simpa using bitset_index_ok hes Hlen.1 Hlen.2 hid)) $$ [Hlin]
+                · iframe
+                iintro Hlin
+                -- Remaining goal: `cacheKey`, `cacheContains`, and `lift`.
                 exact checkSingle_call_branch_go
         · iunfold errNil at Herr
           iexfalso
