@@ -34,6 +34,14 @@ The `checkSingle` loop cursor follows `searchInv` in that commit's
 refusal re-establishes the invariant at `p + 1`. The representation is this
 tree's linked list, not Holt's `nodesOwn`.
 
+`proof/PorcupineProof/ListLift.lean` adapts, from that same commit,
+`Nodes.lean`, `lift.lean`, and `unlift.lean`. `nodesG` and `nodesG_acc` are
+Holt's neighbour map on this tree's `linked` list, and `nodesOwn_linked`
+shows that map is `linked`. `lift_adjacent_list` and `unlift_adjacent_list`
+are the pointer updates when the return is the call's next node, for an
+arbitrary suffix. A gap between the call and the return is still
+`lift_gap` and `unlift_gap`.
+
 Copyright (c) 2026 Upamanyu Sharma
 
 MIT license, as in that repository's `LICENSE`.
