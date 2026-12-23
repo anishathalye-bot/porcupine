@@ -109,6 +109,12 @@ theorem rawEntries_snoc (l : List Operation) (o : Operation) :
   rw [List.zipIdx_append, List.flatMap_append, List.zipIdx_singleton]
   simp [rawPair]
 
+/-- `W64` is `BitVec.ofInt`. The two associations of `n + 1 + k` are the same integer. -/
+theorem W64_add_assoc (n k : Nat) :
+    W64 ((n : Int) + 1 + (k : Int)) = W64 ((n : Int) + ((k : Int) + 1)) := by
+  congr 1
+  omega
+
 theorem rawEntries_length (ops : List Operation) : (rawEntries ops).length = 2 * ops.length := by
   unfold rawEntries
   suffices h : ∀ n, ((ops.zipIdx n).flatMap fun (op, i) => rawPair i op).length = 2 * ops.length by
@@ -120,6 +126,133 @@ theorem rawEntries_length (ops : List Operation) : (rawEntries ops).length = 2 *
     rw [List.zipIdx_cons, List.flatMap_cons, List.length_append, ih]
     simp [rawPair, List.length_cons, List.length_nil]
     omega
+
+/-- The call entry of operation `o`, numbered `k`. -/
+def callE (o : Operation) (k : Nat) : entry :=
+  entry.mk false o.Input' (W64 k) o.Call' o.ClientId' o.Metadata'
+
+/-- The return entry of operation `o`, numbered `k`. -/
+def retE (o : Operation) (k : Nat) : entry :=
+  entry.mk true o.Output' (W64 k) o.Return' o.ClientId' o.Metadata'
+
+theorem rawPair_eq (i : Nat) (op : Operation) : rawPair i op = [callE op i, retE op i] := rfl
+
+/-- The id `rawPair` stores does not depend on how `n + 1 + k` is associated. -/
+theorem rawPair_shift (n k : Nat) (op : Operation) :
+    (rawPair (n + (k + 1)) op)[0]? = (rawPair (n + 1 + k) op)[0]? := by
+  have hnat : n + (k + 1) = n + 1 + k := by omega
+  have hid : W64 ((n : Int) + ((k : Int) + 1)) = W64 ((n : Int) + 1 + (k : Int)) :=
+    (W64_add_assoc n k).symm
+  simp [rawPair, hnat, hid]
+
+theorem mem_rawEntries {ops : List Operation} {e : entry} :
+    e ∈ rawEntries ops ↔ ∃ k o, ops[k]? = some o ∧ (e = callE o k ∨ e = retE o k) := by
+  unfold rawEntries
+  simp only [List.mem_flatMap, rawPair_eq, List.mem_cons, List.not_mem_nil, or_false]
+  constructor
+  · rintro ⟨⟨o, k⟩, hm, he⟩
+    exact ⟨k, o, List.mk_mem_zipIdx_iff_getElem?.1 hm, he⟩
+  · rintro ⟨k, o, hk, he⟩
+    exact ⟨(o, k), List.mk_mem_zipIdx_iff_getElem?.2 hk, he⟩
+
+theorem sintZ_W64_small {k : Nat} (h : (k : Int) < 2 ^ 60) : sint.Z (W64 k) = k := by
+  word
+
+theorem entryOf_callE (o : Operation) {k : Nat} (hk : (k : Int) < 2 ^ 60) :
+    entryOf (callE o k) = ⟨false, k⟩ := by
+  simp only [entryOf, callE, sintZ_W64_small hk, Int.toNat_natCast]
+
+theorem entryOf_retE (o : Operation) {k : Nat} (hk : (k : Int) < 2 ^ 60) :
+    entryOf (retE o k) = ⟨true, k⟩ := by
+  simp only [entryOf, retE, sintZ_W64_small hk, Int.toNat_natCast]
+
+/-- What an entry of `rawEntries ops` carries. -/
+theorem rawEntries_facts {ops : List Operation} {e : entry} (hn : (ops.length : Int) < 2 ^ 60)
+    (he : e ∈ rawEntries ops) :
+    ∃ (k : Nat) (o : Operation), ops[k]? = some o ∧ sint.Z e.id' = k ∧
+      (if e.kind' then e.value' = o.Output' ∧ e.time' = o.Return'
+       else e.value' = o.Input' ∧ e.time' = o.Call') := by
+  obtain ⟨k, o, hk, he⟩ := mem_rawEntries.1 he
+  have hlt : k < ops.length := (List.getElem?_eq_some_iff.1 hk).1
+  have hz : sint.Z (W64 k) = k := sintZ_W64_small (by omega)
+  refine ⟨k, o, hk, ?_, ?_⟩
+  · rcases he with rfl | rfl <;> exact hz
+  · rcases he with rfl | rfl <;> simp [callE, retE]
+
+theorem histOf_getElem? (ops : List Operation) (k : Nat) :
+    (histOf ops)[k]? = (ops[k]?).map opOf := by
+  simp [histOf]
+
+/-- An entry's abstract time is its Go time. -/
+theorem timeOf_entryOf {ops : List Operation} {e : entry} (hn : (ops.length : Int) < 2 ^ 60)
+    (he : e ∈ rawEntries ops) :
+    Theory.timeOf (histOf ops) (entryOf e) = sint.Z e.time' := by
+  obtain ⟨k, o, hk, hid, hv⟩ := rawEntries_facts hn he
+  unfold Theory.timeOf entryOf
+  simp only [hid, Int.toNat_natCast, histOf_getElem?, hk, Option.map_some]
+  cases hkd : e.kind' <;> simp only [hkd, Bool.false_eq_true, ↓reduceIte] at hv ⊢
+  · rw [hv.2]; rfl
+  · rw [hv.2]; rfl
+
+/-- On entries of `rawEntries ops`, `Less` is `entryLt`. -/
+theorem less_entryOf {ops : List Operation} {a b : entry} (hn : (ops.length : Int) < 2 ^ 60)
+    (ha : a ∈ rawEntries ops) (hb : b ∈ rawEntries ops) :
+    Theory.Less (histOf ops) (entryOf a) (entryOf b) ↔ entryLt a b = true := by
+  rw [entryLt_iff]
+  unfold Theory.Less
+  rw [timeOf_entryOf hn ha, timeOf_entryOf hn hb]
+  rfl
+
+/-- A sorted permutation of `rawEntries ops` is what `makeEntries` promises. -/
+theorem entriesFor_of_sorted {ops : List Operation} {es : List entry} (hok : HistOk ops)
+    (hp : (rawEntries ops).Perm es)
+    (hs : ∀ (i j : Nat) (a b : entry), es[i]? = some a → es[j]? = some b → i < j →
+      entryLt b a = false) :
+    EntriesFor (histOf ops) es := by
+  obtain ⟨hn, hcr⟩ := hok
+  have hmem : ∀ e, e ∈ es → e ∈ rawEntries ops := fun e h => hp.symm.subset h
+  refine ⟨?_, ⟨?_, ?_, ?_⟩, ?_⟩
+  · rw [← hp.length_eq, rawEntries_length]; simp [histOf]
+  · rw [List.pairwise_map, List.pairwise_iff_getElem]
+    intro i j hi hj hij hl
+    have ha := List.getElem_mem hi
+    have hb := List.getElem_mem hj
+    rw [less_entryOf hn (hmem _ hb) (hmem _ ha)] at hl
+    rw [hs i j _ _ (List.getElem?_eq_getElem hi) (List.getElem?_eq_getElem hj) hij] at hl
+    exact Bool.false_ne_true hl
+  · intro e
+    constructor
+    · intro he
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.1 he
+      obtain ⟨k, o, hk, hid, -⟩ := rawEntries_facts hn (hmem x hx)
+      simp only [entryOf, hid, Int.toNat_natCast, histOf, List.length_map]
+      exact (List.getElem?_eq_some_iff.1 hk).1
+    · intro he
+      simp only [histOf, List.length_map] at he
+      obtain ⟨o, ho⟩ : ∃ o, ops[e.id]? = some o := ⟨_, List.getElem?_eq_getElem he⟩
+      have hz : (e.id : Int) < 2 ^ 60 := by omega
+      let x := if e.isRet then retE o e.id else callE o e.id
+      have hx : x ∈ rawEntries ops := by
+        rw [mem_rawEntries]
+        refine ⟨e.id, o, ho, ?_⟩
+        by_cases h : e.isRet <;> simp [x, h]
+      refine List.mem_map.2 ⟨x, hp.subset hx, ?_⟩
+      cases e with
+      | mk r k =>
+        cases r
+        · exact entryOf_callE o hz
+        · exact entryOf_retE o hz
+  · intro o ho
+    simp only [histOf, List.mem_map] at ho
+    obtain ⟨o', ho', rfl⟩ := ho
+    exact hcr o' ho'
+  · intro e he
+    obtain ⟨k, o, hk, hid, hv⟩ := rawEntries_facts hn (hmem e he)
+    refine ⟨by omega, opOf o, ?_, ?_⟩
+    · rw [hid, Int.toNat_natCast, histOf_getElem?, hk]; rfl
+    · cases hkd : e.kind' <;> simp only [hkd, Bool.false_eq_true, ↓reduceIte] at hv ⊢
+      · exact ⟨hv.1, by rw [hv.2]; rfl⟩
+      · exact ⟨hv.1, by rw [hv.2]; rfl⟩
 
 end pure
 
@@ -328,18 +461,15 @@ theorem byTime_sorter (sl : GoSlice) :
     iapply HΦ'
     iexact Hl
 
-/-- `makeEntries` returns a permutation of each operation's call and return.
-`sort.Sort` is proved up to `2^62` entries and needs `sort` initialized
-(`math/bits`' de Bruijn table). Two entries per operation makes the history
-bound `2^61`. The postcondition is the permutation in `makeEntries.spec`. -/
-theorem makeEntries_wp :
-    ∀ (sl : GoSlice) (ops : List Operation) (dq : DFrac),
-      ops.length ≤ 2 ^ 61 →
-      {{ isPkgInit (PROP := IProp GF) pkg_id.sort ∗ (sl ↦*{dq} ops : IProp GF) }}
-        (App (Val (@! makeEntries)) (Val #sl))
-      {{ (out : GoSlice) (es : List entry), RET #out;
-          sl ↦*{dq} ops ∗ out ↦* es ∗ ⌜es.Perm (rawEntries ops)⌝ }} := by
-  intro sl ops dq hlen
+/-- `makeEntries` returns the entries of the history. `HistOk` gives
+`ops.length < 2^60`, so the `2 * length` entries are within `sort.Sort`'s
+`2^62` bound. The sortedness `sort.Sort` returns is kept and passed to
+`entriesFor_of_sorted`. -/
+theorem makeEntries_wp : makeEntries.spec (GF := GF) (hG := hG) := by
+  intro sl ops dq hok
+  have hlen : ops.length ≤ 2 ^ 61 := by
+    have := hok.1
+    omega
   wp_start as Hs
   wp_auto
   ihave %Hslen := ownSlice_len _ _ _ $$ Hs
@@ -429,15 +559,24 @@ theorem makeEntries_wp :
     wp_apply (sort.wp_Sort (E := entry) ⟨byTime.ty, #s'⟩
         (fun (es : List entry) => (s' ↦* es : IProp GF))
         (fun a b => entryLt a b = true) entryLt_swo (rawEntries ops)) $$ [He] as %es
-        ⟨He, %Hperm, %_⟩
+        ⟨He, %Hperm, %Hsorted⟩
     · iframe He
       iframe #
       ipureintro
       exact hbound
     iapply HΦ
+    iexists es
     iframe He Hs
     ipureintro
-    exact List.Perm.symm Hperm
+    refine entriesFor_of_sorted hok Hperm ?_
+    intro i j a b hi hj hij
+    have hnot := Hsorted i j a b hi hj hij
+    cases hb : entryLt b a
+    · rfl
+    · exact absurd hb hnot
+
+theorem makeEntries.wp_proof : makeEntries.spec (GF := GF) (hG := hG) :=
+  makeEntries_wp
 
 end wp
 

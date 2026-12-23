@@ -24,10 +24,17 @@ The pure developments `proof/PorcupineProof/Theory/Linearizability.lean` and
 
 `proof/PorcupineProof/Preprocess/MakeEntries.lean` adapts, from that same
 commit, `byTime__Len.lean`, `byTime__Less.lean`, `byTime__Swap.lean`,
-`makeEntries.lean`, the `entryLt` argument in `Entries.lean`, and the
-`sort.Sort` wrapper in `Proof/sort/Sort.lean`. The comparison is the same
-strict weak order. The theorem proved here is only that the result is a
-permutation of the call/return pairs.
+`makeEntries.lean`, `Entries.lean` (`rawEntries_facts`, `timeOf_entryOf`,
+`entriesFor_of_sorted`), and the `sort.Sort` wrapper in `Proof/sort/Sort.lean`.
+The comparison is the same strict weak order. `makeEntries.spec` now asks for
+`EntriesFor`, not only a permutation.
+
+`makeEntries.spec` was `ops.length < 2^62`, the operation slice, and
+`es.Perm (rawEntries ops)`. It is now `HistOk` (`length < 2^60` and each call
+at most its return), `isPkgInit` of `sort`, and post `EntriesFor (histOf ops)`.
+Holt's precondition is `isPkgInit` of the porcupine package, from which
+`iPkgInit` derives `sort`. This tree has no `IsPkgInit` instance for porcupine,
+so the hypothesis is `sort`'s package init.
 
 The `checkSingle` loop cursor follows `searchInv` in that commit's
 `Search.lean`: `entry` points at the node of an abstract position `p`, and a
