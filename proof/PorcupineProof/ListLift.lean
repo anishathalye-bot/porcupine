@@ -14,6 +14,7 @@ list.
 -/
 module
 
+public import PorcupineProof.Link
 public import PorcupineProof.ListWp
 public import PorcupineProof.Code.github_com.anishathalye.porcupine
 public import PorcupineProof.GeneratedProof.github_com.anishathalye.porcupine
@@ -57,6 +58,17 @@ def chainG (p : Loc) (ns : List (Loc × entry × Loc)) : Nat → Loc × Loc
 /-- Node `x` with explicit neighbours, the way `linkedNode` stores them. -/
 def nodeOf (x : Loc × entry × Loc) (prev next : Loc) : node :=
   linkedNode x.2.1 x.2.2 next prev
+
+theorem linkedNode_upd (e : entry) (mat nxt prv nxt' prv' : Loc) :
+    ({ linkedNode e mat nxt prv with next' := nxt', prev' := prv' } : node) =
+      linkedNode e mat nxt' prv' :=
+  rfl
+
+theorem linkedNode_upd_pt (l : Loc) (e : entry) (mat nxt prv nxt' prv' : Loc) :
+    (l ↦ ({ linkedNode e mat nxt prv with next' := nxt', prev' := prv' } : node) : IProp GF) ⊣⊢
+      l ↦ linkedNode e mat nxt' prv' := by
+  rw [linkedNode_upd]
+  exact .rfl
 
 /-- Every node of `ns`, neighbours `G i = (prev, next)`. Holt's `nodesG`. -/
 def nodesG (ns : List (Loc × entry × Loc)) (G : Nat → Loc × Loc) : IProp GF :=
@@ -563,12 +575,499 @@ theorem unlift_adjacent_list (pred : Loc) (vp : node) (c r : Loc) (ec er : entry
     iapply h.mpr
     iframe Hc Htail
 
-/-- A call with at least one node between it and its return. The adjacent
-lemmas do not apply: `entry.next` is not the match. The remaining goal is
-`lift` on `linked pred ((c, ec, r) :: m :: mid ++ (r, er, mr) :: suf)`. -/
+/-- `lift` when one node sits between the call and its return, and the return
+is the end of the chain. -/
+theorem lift_one_end (pred : Loc) (vp : node) (c m r : Loc) (ec er : entry) (mr : Loc)
+    (vm : node) (hnext : vp.next' = c) (hmnext : vm.next' = r) (hmprev : vm.prev' = c) :
+    {{ (pred ↦ vp ∗ c ↦ linkedNode ec r m pred ∗ m ↦ vm ∗
+        r ↦ linkedNode er mr null m : IProp GF) }}
+      (App (Val (@! lift)) (Val #c))
+    {{ RET #();
+        pred ↦ ({ vp with next' := m } : node) ∗
+        c ↦ linkedNode ec r m pred ∗
+        m ↦ ({ vm with prev' := pred, next' := null } : node) ∗
+        r ↦ linkedNode er mr null m }} := by
+  wp_start as H
+  wp_bind (App (Val exceptionDo) _)
+  rw [exceptionDo_unseal]
+  dsimp only [exceptionDoDef]
+  wp_alloc_auto
+  wp_pures
+  wp_load
+  icases H with ⟨Hp, Hc, Hm, Hr⟩
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_store
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_store
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_alloc_auto
+  wp_pures
+  wp_store
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_store
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  rw [executeVal_unseal]
+  dsimp only [executeValDef]
+  wp_pures
+  iapply HΦ
+  iframe
+
+/-- `lift` when one node sits between the call and its return, and a further
+node follows the return. -/
+theorem lift_one_more (pred : Loc) (vp : node) (c m r s : Loc) (ec er : entry) (mr : Loc)
+    (vm vs : node) (hs : s ≠ null) (hnext : vp.next' = c)
+    (hmnext : vm.next' = r) (hmprev : vm.prev' = c) (hsprev : vs.prev' = r) :
+    {{ (pred ↦ vp ∗ c ↦ linkedNode ec r m pred ∗ m ↦ vm ∗
+        r ↦ linkedNode er mr s m ∗ s ↦ vs : IProp GF) }}
+      (App (Val (@! lift)) (Val #c))
+    {{ RET #();
+        pred ↦ ({ vp with next' := m } : node) ∗
+        c ↦ linkedNode ec r m pred ∗
+        m ↦ ({ vm with prev' := pred, next' := s } : node) ∗
+        r ↦ linkedNode er mr s m ∗
+        s ↦ ({ vs with prev' := m } : node) }} := by
+  wp_start as H
+  wp_bind (App (Val exceptionDo) _)
+  rw [exceptionDo_unseal]
+  dsimp only [exceptionDoDef]
+  wp_alloc_auto
+  wp_pures
+  wp_load
+  icases H with ⟨Hp, Hc, Hm, Hr, Hs⟩
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_store
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_store
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_alloc_auto
+  wp_pures
+  wp_store
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_store
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  simp only [linkedNode]
+  wp_pures
+  have hdec : decide (s = null) = false := _root_.decide_eq_false hs
+  simp only [hdec]
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_auto
+  rw [executeVal_unseal]
+  dsimp only [executeValDef]
+  wp_pures
+  iapply HΦ
+  iframe
+
+/-- `unlift` restores the one-node gap when the return is the end of the chain. -/
+theorem unlift_one_end (pred : Loc) (vp : node) (c m r : Loc) (ec er : entry) (mr : Loc)
+    (vm : node) (hnext : vp.next' = m) :
+    {{ (pred ↦ vp ∗ c ↦ linkedNode ec r m pred ∗
+        m ↦ ({ vm with prev' := pred, next' := null } : node) ∗
+        r ↦ linkedNode er mr null m : IProp GF) }}
+      (App (Val (@! unlift)) (Val #c))
+    {{ RET #();
+        pred ↦ ({ vp with next' := c } : node) ∗
+        c ↦ linkedNode ec r m pred ∗
+        m ↦ ({ vm with prev' := c, next' := r } : node) ∗
+        r ↦ linkedNode er mr null m }} := by
+  wp_start as H
+  wp_bind (App (Val exceptionDo) _)
+  rw [exceptionDo_unseal]
+  dsimp only [exceptionDoDef]
+  wp_alloc_auto
+  wp_pures
+  wp_load
+  icases H with ⟨Hp, Hc, Hm, Hr⟩
+  wp_pures
+  wp_load
+  wp_pures
+  wp_alloc_auto
+  wp_pures
+  wp_store
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_store
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_store
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_store
+  wp_pures
+  rw [executeVal_unseal]
+  dsimp only [executeValDef]
+  wp_pures
+  iapply HΦ
+  iframe
+
+/-- `unlift` restores the one-node gap when a further node follows the return. -/
+theorem unlift_one_more (pred : Loc) (vp : node) (c m r s : Loc) (ec er : entry) (mr : Loc)
+    (vm vs : node) (hs : s ≠ null) (hnext : vp.next' = m) (hsprev : vs.prev' = r) :
+    {{ (pred ↦ vp ∗ c ↦ linkedNode ec r m pred ∗
+        m ↦ ({ vm with prev' := pred, next' := s } : node) ∗
+        r ↦ linkedNode er mr s m ∗
+        s ↦ ({ vs with prev' := m } : node) : IProp GF) }}
+      (App (Val (@! unlift)) (Val #c))
+    {{ RET #();
+        pred ↦ ({ vp with next' := c } : node) ∗
+        c ↦ linkedNode ec r m pred ∗
+        m ↦ ({ vm with prev' := c, next' := r } : node) ∗
+        r ↦ linkedNode er mr s m ∗
+        s ↦ vs }} := by
+  wp_start as H
+  wp_bind (App (Val exceptionDo) _)
+  rw [exceptionDo_unseal]
+  dsimp only [exceptionDoDef]
+  wp_alloc_auto
+  wp_pures
+  wp_load
+  icases H with ⟨Hp, Hc, Hm, Hr, Hs⟩
+  wp_pures
+  wp_load
+  wp_pures
+  wp_alloc_auto
+  wp_pures
+  wp_store
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  wp_pures
+  wp_store
+  wp_pures
+  wp_load
+  wp_pures
+  wp_load
+  simp only [linkedNode]
+  wp_pures
+  have hdec : decide (s = null) = false := _root_.decide_eq_false hs
+  simp only [hdec]
+  wp_pures
+  wp_auto
+  rw [executeVal_unseal]
+  dsimp only [executeValDef]
+  wp_pures
+  iapply HΦ
+  iframe
+  have heq : vs = { vs with prev' := r } := by
+    cases vs
+    simpa using hsprev
+  rw [heq]
+  iexact Hs
+
+/-- `lift` when the call's next and the return's previous are distinct nodes,
+and the return is the end of the chain. This is `lift_end` with the call's
+fields named. -/
+theorem lift_sep_end (pred : Loc) (vp : node) (c nxt r mprev : Loc)
+    (ec : entry) (vn vmr vmp : node)
+    (hnext : vp.next' = c)
+    (hcprev : (linkedNode ec r nxt pred).prev' = pred)
+    (hcnxt : (linkedNode ec r nxt pred).next' = nxt)
+    (hcmatch : (linkedNode ec r nxt pred).match' = r)
+    (hmprev : vmr.prev' = mprev) (hmnext : vmr.next' = null)
+    (h1 : c ≠ pred) (h2 : c ≠ nxt) (h3 : c ≠ r) (h4 : c ≠ mprev)
+    (h5 : pred ≠ nxt) (h6 : pred ≠ r) (h7 : pred ≠ mprev)
+    (h8 : nxt ≠ r) (h9 : nxt ≠ mprev) (h10 : r ≠ mprev) :
+    {{ (pred ↦ vp ∗ c ↦ linkedNode ec r nxt pred ∗ nxt ↦ vn ∗
+        r ↦ vmr ∗ mprev ↦ vmp : IProp GF) }}
+      (App (Val (@! lift)) (Val #c))
+    {{ RET #();
+        pred ↦ ({ vp with next' := nxt } : node) ∗
+        c ↦ linkedNode ec r nxt pred ∗
+        nxt ↦ ({ vn with prev' := pred } : node) ∗
+        r ↦ vmr ∗
+        mprev ↦ ({ vmp with next' := null } : node) }} := by
+  iintro %Φ ⟨Hp, Hc, Hn, Hr, Hmp⟩ HΦ
+  wp_apply (lift_end.wp_proof (GF := GF) (hG := hG) c pred nxt r mprev
+      (linkedNode ec r nxt pred) vp vn vmr vmp
+      hcprev hcnxt hcmatch hmprev hmnext
+      h1 h2 h3 h4 h5 h6 h7 h8 h9 h10) $$ [Hc Hp Hn Hr Hmp]
+  · iframe
+  iintro ⟨Hc, Hp, Hn, Hr, Hmp⟩
+  iapply HΦ
+  iframe
+
+/-- `lift` when the call's next and the return's previous are distinct, and a
+node follows the return. This is `lift_mid`. -/
+theorem lift_sep_more (pred : Loc) (vp : node) (c nxt r mprev s : Loc)
+    (ec : entry) (vn vmr vmp vs : node) (hs : s ≠ null)
+    (hcprev : (linkedNode ec r nxt pred).prev' = pred)
+    (hcnxt : (linkedNode ec r nxt pred).next' = nxt)
+    (hcmatch : (linkedNode ec r nxt pred).match' = r)
+    (hmprev : vmr.prev' = mprev) (hmnext : vmr.next' = s)
+    (h1 : c ≠ pred) (h2 : c ≠ nxt) (h3 : c ≠ r) (h4 : c ≠ mprev) (h4s : c ≠ s)
+    (h5 : pred ≠ nxt) (h6 : pred ≠ r) (h7 : pred ≠ mprev) (h7s : pred ≠ s)
+    (h8 : nxt ≠ r) (h9 : nxt ≠ mprev) (h9s : nxt ≠ s)
+    (h10 : r ≠ mprev) (h10s : r ≠ s) (h11 : mprev ≠ s) :
+    {{ (pred ↦ vp ∗ c ↦ linkedNode ec r nxt pred ∗ nxt ↦ vn ∗
+        r ↦ vmr ∗ mprev ↦ vmp ∗ s ↦ vs : IProp GF) }}
+      (App (Val (@! lift)) (Val #c))
+    {{ RET #();
+        pred ↦ ({ vp with next' := nxt } : node) ∗
+        c ↦ linkedNode ec r nxt pred ∗
+        nxt ↦ ({ vn with prev' := pred } : node) ∗
+        r ↦ vmr ∗
+        mprev ↦ ({ vmp with next' := s } : node) ∗
+        s ↦ ({ vs with prev' := mprev } : node) }} := by
+  iintro %Φ ⟨Hp, Hc, Hn, Hr, Hmp, Hs⟩ HΦ
+  wp_apply (lift_mid.wp_proof (GF := GF) (hG := hG) c pred nxt r mprev s
+      (linkedNode ec r nxt pred) vp vn vmr vmp vs
+      hcprev hcnxt hcmatch hmprev hmnext hs
+      h1 h2 h3 h4 h4s h5 h6 h7 h7s h8 h9 h9s h10 h10s h11) $$ [Hc Hp Hn Hr Hmp Hs]
+  · iframe
+  iintro ⟨Hc, Hp, Hn, Hr, Hmp, Hs⟩
+  iapply HΦ
+  iframe
+
+/-- `unlift` when the call's next and the return's previous are distinct and
+the return is the end of the chain. This is `unlift_end`. -/
+theorem unlift_sep_end (pred : Loc) (vp : node) (c nxt r mprev : Loc)
+    (ec : entry) (vn vmr vmp : node)
+    (hcprev : (linkedNode ec r nxt pred).prev' = pred)
+    (hcnxt : (linkedNode ec r nxt pred).next' = nxt)
+    (hcmatch : (linkedNode ec r nxt pred).match' = r)
+    (hmprev : vmr.prev' = mprev) (hmnext : vmr.next' = null)
+    (h1 : c ≠ pred) (h2 : c ≠ nxt) (h3 : c ≠ r) (h4 : c ≠ mprev)
+    (h5 : pred ≠ nxt) (h6 : pred ≠ r) (h7 : pred ≠ mprev)
+    (h8 : nxt ≠ r) (h9 : nxt ≠ mprev) (h10 : r ≠ mprev) :
+    {{ (pred ↦ vp ∗ c ↦ linkedNode ec r nxt pred ∗ nxt ↦ vn ∗
+        r ↦ vmr ∗ mprev ↦ vmp : IProp GF) }}
+      (App (Val (@! unlift)) (Val #c))
+    {{ RET #();
+        pred ↦ ({ vp with next' := c } : node) ∗
+        c ↦ linkedNode ec r nxt pred ∗
+        nxt ↦ ({ vn with prev' := c } : node) ∗
+        r ↦ vmr ∗
+        mprev ↦ ({ vmp with next' := r } : node) }} := by
+  iintro %Φ ⟨Hp, Hc, Hn, Hr, Hmp⟩ HΦ
+  wp_apply (unlift_end.wp_proof (GF := GF) (hG := hG) c pred nxt r mprev
+      (linkedNode ec r nxt pred) vp vn vmr vmp
+      hcprev hcnxt hcmatch hmprev hmnext
+      h1 h2 h3 h4 h5 h6 h7 h8 h9 h10) $$ [Hc Hp Hn Hr Hmp]
+  · iframe
+  iintro ⟨Hc, Hp, Hn, Hr, Hmp⟩
+  iapply HΦ
+  iframe
+
+/-- `unlift` when the call's next and the return's previous are distinct and a
+node follows the return. This is `unlift_mid`. -/
+theorem unlift_sep_more (pred : Loc) (vp : node) (c nxt r mprev s : Loc)
+    (ec : entry) (vn vmr vmp vs : node) (hs : s ≠ null)
+    (hcprev : (linkedNode ec r nxt pred).prev' = pred)
+    (hcnxt : (linkedNode ec r nxt pred).next' = nxt)
+    (hcmatch : (linkedNode ec r nxt pred).match' = r)
+    (hmprev : vmr.prev' = mprev) (hmnext : vmr.next' = s)
+    (h1 : c ≠ pred) (h2 : c ≠ nxt) (h3 : c ≠ r) (h4 : c ≠ mprev) (h4s : c ≠ s)
+    (h5 : pred ≠ nxt) (h6 : pred ≠ r) (h7 : pred ≠ mprev) (h7s : pred ≠ s)
+    (h8 : nxt ≠ r) (h9 : nxt ≠ mprev) (h9s : nxt ≠ s)
+    (h10 : r ≠ mprev) (h10s : r ≠ s) (h11 : mprev ≠ s) :
+    {{ (pred ↦ vp ∗ c ↦ linkedNode ec r nxt pred ∗ nxt ↦ vn ∗
+        r ↦ vmr ∗ mprev ↦ vmp ∗ s ↦ vs : IProp GF) }}
+      (App (Val (@! unlift)) (Val #c))
+    {{ RET #();
+        pred ↦ ({ vp with next' := c } : node) ∗
+        c ↦ linkedNode ec r nxt pred ∗
+        nxt ↦ ({ vn with prev' := c } : node) ∗
+        r ↦ vmr ∗
+        mprev ↦ ({ vmp with next' := r } : node) ∗
+        s ↦ ({ vs with prev' := r } : node) }} := by
+  iintro %Φ ⟨Hp, Hc, Hn, Hr, Hmp, Hs⟩ HΦ
+  wp_apply (unlift_mid.wp_proof (GF := GF) (hG := hG) c pred nxt r mprev s
+      (linkedNode ec r nxt pred) vp vn vmr vmp vs
+      hcprev hcnxt hcmatch hmprev hmnext hs
+      h1 h2 h3 h4 h4s h5 h6 h7 h7s h8 h9 h9s h10 h10s h11) $$ [Hc Hp Hn Hr Hmp Hs]
+  · iframe
+  iintro ⟨Hc, Hp, Hn, Hr, Hmp, Hs⟩
+  iapply HΦ
+  iframe
+
+/-- `lift` when exactly one node sits between the call and its return. -/
+theorem lift_one_list (pred : Loc) (vp : node) (c m r : Loc) (ec em er : entry) (mm mr : Loc)
+    (suf : List (Loc × entry × Loc)) (hnext : vp.next' = c) :
+    {{ (pred ↦ vp ∗
+        linked pred ((c, ec, r) :: (m, em, mm) :: (r, er, mr) :: suf) : IProp GF) }}
+      (App (Val (@! lift)) (Val #c))
+    {{ RET #();
+        pred ↦ ({ vp with next' := m } : node) ∗
+        linked pred ((m, em, mm) :: suf) ∗
+        c ↦ linkedNode ec r m pred ∗
+        r ↦ linkedNode er mr (chainHead suf) m }} := by
+  iintro %Φ ⟨Hp, Hl⟩ HΦ
+  have h1 := linked_cons (GF := GF) pred c ec r ((m, em, mm) :: (r, er, mr) :: suf)
+  rw [show chainHead ((m, em, mm) :: (r, er, mr) :: suf) = m from rfl] at h1
+  ihave Hopen :
+      iprop(c ↦ linkedNode ec r m pred ∗
+        linked c ((m, em, mm) :: (r, er, mr) :: suf)) $$ [Hl]
+  · iapply h1.mp
+    iexact Hl
+  icases Hopen with ⟨Hc, Hl⟩
+  have h2 := linked_cons (GF := GF) c m em mm ((r, er, mr) :: suf)
+  rw [show chainHead ((r, er, mr) :: suf) = r from rfl] at h2
+  ihave Hmid :
+      iprop(m ↦ linkedNode em mm r c ∗ linked m ((r, er, mr) :: suf)) $$ [Hl]
+  · iapply h2.mp
+    iexact Hl
+  icases Hmid with ⟨Hm, Hl⟩
+  cases suf with
+  | nil =>
+    have h3 := linked_cons (GF := GF) m r er mr []
+    rw [show chainHead ([] : List (Loc × entry × Loc)) = null from rfl] at h3
+    ihave Hret : iprop(r ↦ linkedNode er mr null m ∗ linked r []) $$ [Hl]
+    · iapply h3.mp
+      iexact Hl
+    icases Hret with ⟨Hr, -⟩
+    wp_apply (lift_one_end pred vp c m r ec er mr (linkedNode em mm r c)
+      hnext rfl rfl) $$ [Hp Hc Hm Hr]
+    · iframe
+    iintro ⟨Hp, Hc, Hm, Hr⟩
+    iapply HΦ
+    simp only [chainHead]
+    iframe Hp Hc Hr
+    ihave Hm' : m ↦ linkedNode em mm null pred $$ [Hm]
+    · rw [linkedNode_upd]
+      iexact Hm
+    have hnil := linked_cons (GF := GF) pred m em mm []
+    rw [show chainHead ([] : List (Loc × entry × Loc)) = null from rfl] at hnil
+    iapply hnil.mpr
+    iframe Hm'
+    simp only [linked]
+    itrivial
+  | cons hd suf =>
+    obtain ⟨s, es, ms⟩ := hd
+    have h3 := linked_cons (GF := GF) m r er mr ((s, es, ms) :: suf)
+    rw [show chainHead ((s, es, ms) :: suf) = s from rfl] at h3
+    ihave Hret :
+        iprop(r ↦ linkedNode er mr s m ∗ linked r ((s, es, ms) :: suf)) $$ [Hl]
+    · iapply h3.mp
+      iexact Hl
+    icases Hret with ⟨Hr, Hrest⟩
+    ihave Hnode :
+        iprop(s ↦ linkedNode es ms (chainHead suf) r ∗ linked s suf) $$ [Hrest]
+    · iapply (linked_cons (GF := GF) r s es ms suf).mp
+      iexact Hrest
+    icases Hnode with ⟨Hs, Hrest⟩
+    ihave %hs := typedPointsto_not_null s _ _ $$ Hs
+    wp_apply (lift_one_more pred vp c m r s ec er mr
+      (linkedNode em mm r c) (linkedNode es ms (chainHead suf) r)
+      hs hnext rfl rfl rfl) $$ [Hp Hc Hm Hr Hs]
+    · iframe
+    iintro ⟨Hp, Hc, Hm, Hr, Hs⟩
+    iapply HΦ
+    simp only [chainHead]
+    iframe Hp Hc Hr
+    ihave Hm' : m ↦ linkedNode em mm s pred $$ [Hm]
+    · rw [linkedNode_upd]
+      iexact Hm
+    ihave Hs' : s ↦ linkedNode es ms (chainHead suf) m $$ [Hs]
+    · have hset :
+          (s ↦ ({ value' := (linkedNode es ms (chainHead suf) r).value',
+                  match' := (linkedNode es ms (chainHead suf) r).match',
+                  id' := (linkedNode es ms (chainHead suf) r).id',
+                  next' := (linkedNode es ms (chainHead suf) r).next',
+                  prev' := m } : node) : IProp GF) ⊢
+            s ↦ linkedNode es ms (chainHead suf) m := .rfl
+      iapply hset
+      simp only [chainHead]
+      iexact Hs
+    have hcons := linked_cons (GF := GF) pred m em mm ((s, es, ms) :: suf)
+    rw [show chainHead ((s, es, ms) :: suf) = s from rfl] at hcons
+    iapply hcons.mpr
+    iframe Hm'
+    iapply (linked_cons (GF := GF) m s es ms suf).mpr
+    iframe Hs' Hrest
+
+/-- The list-level gap of two or more nodes is still open. Remaining goal: from
+`linked pred ((c, ec, r) :: m :: q :: mid ++ (r, er, mr) :: suf)`, split out the
+return's previous node and apply `lift_sep_end` or `lift_sep_more`. -/
 noncomputable def lift_gap {α : Sort _} : α := by sorry
 
-/-- `unlift` of that same gap. The remaining goal is the inverse of `lift_gap`. -/
+/-- The list-level unlift of that gap. Remaining goal: the inverse split, then
+`unlift_one_*` or `unlift_sep_*`. -/
 noncomputable def unlift_gap {α : Sort _} : α := by sorry
 
 end wp

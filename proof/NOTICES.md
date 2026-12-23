@@ -46,7 +46,8 @@ tree's linked list, not Holt's `nodesOwn`.
 Holt's neighbour map on this tree's `linked` list, and `nodesOwn_linked`
 shows that map is `linked`. `lift_adjacent_list` and `unlift_adjacent_list`
 are the pointer updates when the return is the call's next node, for an
-arbitrary suffix. A gap between the call and the return is still
+arbitrary suffix. `lift_one_end`, `lift_one_more`, and `lift_one_list` cover
+a single node between the call and its return. A longer gap is still
 `lift_gap` and `unlift_gap`.
 
 Copyright (c) 2026 Upamanyu Sharma
