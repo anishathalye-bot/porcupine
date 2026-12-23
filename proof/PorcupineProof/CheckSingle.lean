@@ -132,9 +132,10 @@ noncomputable def checkSingle_pop_nil_go {α : Sort _} : α := by sorry
 
 /-- The `if ok` arm. At a nonempty prefix, `StepContext` runs and a refusal
 advances the cursor. At the first node, `linearized.set` and `cacheKey` have
-run, and `cacheContains` returns false on the empty bucket. Remaining goal:
-clone the bitset, insert the cache entry, push the call, `lift`, and
-`entry = headEntry.next`. -/
+run, and `cacheContains` returns false on the empty bucket. The miss branch
+clones the bitset, inserts the cache entry, pushes the call, and stores the
+new state. Remaining goal: `lift(entry)` and `entry = headEntry.next`. The
+loop invariant still names the original list, which `lift` changes. -/
 noncomputable def checkSingle_call_branch_go {α : Sort _} : α := by sorry
 
 /-- The first entry of an unlifted history, when that entry is a call. -/
@@ -949,8 +950,71 @@ theorem checkSingle.wp_proof : checkSingle.spec (GF := GF) (hG := hG) :=
                   have hhit : hit = false := hfalse rfl
                   subst hhit
                   wp_pures
-                  -- Remaining goal: clone the bitset, insert the cache entry,
-                  -- push the call, `lift`, and `entry = headEntry.next`.
+                  wp_auto
+                  wp_bind (App (Val #(methods (go.GoType.PointerType bitset.ty) go!"clone" #linearized_ptr))
+                    (Val #()))
+                  rw [method_unfold (t := go.GoType.PointerType bitset.ty) (m := go!"clone")]
+                  wp_pures
+                  wp_load
+                  wp_pures
+                  wp_apply (bitset.clone.wp_proof (GF := GF) (hG := hG) lin
+                    (bsSet (List.replicate (bsChunks (uint.nat (BitVec.sdiv hist.len (W64 2)))) (W64 0))
+                      hd.2.1.id')
+                    (DFrac.own 1)) $$ [Hlin]
+                  · iframe
+                  iintro %lin2 ⟨Hlin, Hlin2⟩
+                  wp_pures
+                  wp_auto
+                  wp_apply wp_slice_literal
+                  isplitr
+                  · ipureintro; rfl
+                  iintro %litp ⟨Hlit, HcapLit⟩
+                  wp_pures
+                  rw [show (zero_val GoSlice : GoSlice) = slice.nil from rfl]
+                  simp only [go.arrayLiteralSize]
+                  ihave Hcap0 : ownSliceCap cacheEntry (slice.nil : GoSlice) (DFrac.own 1) $$ []
+                  · iapply ownSliceCap_nil
+                  wp_apply (wp_slice_append (V := cacheEntry) (t := cacheEntry.ty)
+                    (slice.nil : GoSlice) []
+                    (slice.mk litp (W64 (max (max (0 + 1) 0) 0)) (W64 (max (max (0 + 1) 0) 0)))
+                    [({ linearized' := lin2, state' := st' } : cacheEntry)]
+                    (DFrac.own 1)) $$ [Hbk Hcap0 Hlit HcapLit]
+                  · iframe
+                  iintro %bk' ⟨Hbk', _, _⟩
+                  wp_pures
+                  wp_load
+                  wp_pures
+                  wp_load
+                  wp_pures
+                  wp_apply wp_mapInsert $$ Hcm as Hcm
+                  wp_pures
+                  wp_apply wp_slice_literal
+                  isplitr
+                  · ipureintro; rfl
+                  iintro %callp ⟨Hcall, HcapCall⟩
+                  wp_pures
+                  simp only [go.arrayLiteralSize]
+                  ihave Hcalls : ((slice.nil : GoSlice) ↦* ([] : List callsEntry) : IProp GF) $$ []
+                  · iapply ownSlice_nil
+                  ihave HcapCalls : ownSliceCap callsEntry (slice.nil : GoSlice) (DFrac.own 1) $$ []
+                  · iapply ownSliceCap_nil
+                  wp_apply (wp_slice_append (V := callsEntry) (t := callsEntry.ty)
+                    (slice.nil : GoSlice) []
+                    (slice.mk callp (W64 (max (max (0 + 1) 0) 0)) (W64 (max (max (0 + 1) 0) 0)))
+                    [({ entry' := hd.1, state' := sv0 } : callsEntry)]
+                    (DFrac.own 1)) $$ [Hcalls HcapCalls Hcall HcapCall]
+                  · iframe
+                  iintro %csl' ⟨Hcalls', _, _⟩
+                  wp_pures
+                  wp_store
+                  wp_pures
+                  wp_load
+                  wp_pures
+                  wp_store
+                  wp_pures
+                  -- Remaining goal: `lift(entry)` of the current list, then
+                  -- `entry = headEntry.next`. The invariant still names the
+                  -- original list `hd :: rest`, which `lift` changes.
                   exact checkSingle_call_branch_go
                 · exact absurd Hbad (by decide)
         · iunfold errNil at Herr
