@@ -132,7 +132,8 @@ noncomputable def checkSingle_pop_nil_go {α : Sort _} : α := by sorry
 
 /-- The `if ok` arm. At a nonempty prefix, `StepContext` runs and a refusal
 advances the cursor. At the first node, `linearized.set` and `cacheKey` have
-run. Remaining goal: `cacheContains`, and `lift` on a cache miss. -/
+run, and `cacheContains` has run on the empty bucket. Remaining goal: the
+empty bucket must return false, then `lift` and the cache insert. -/
 noncomputable def checkSingle_call_branch_go {α : Sort _} : α := by sorry
 
 /-- The first entry of an unlifted history, when that entry is a call. -/
@@ -216,6 +217,14 @@ theorem modelHash_of_isEqHash {σ : Type} (rep : GoInterface → σ → IProp GF
     unfold hashCall
     iintro %k %v %s
     iapply Hfact
+
+/-- `isEqHash` gives the equality fact `cacheContains` uses. -/
+theorem equalCall_of_isEqHash {σ : Type} (rep : GoInterface → σ → IProp GF) (m : Model) :
+    isEqHash (GF := GF) rep m ⊢ equalCall (GF := GF) (fun _ => rep) m.Equal' := by
+  unfold isEqHash equalCall equalFact
+  iintro ⟨_, Heq, _⟩
+  iintro %k %j %v %w %s %t
+  iapply Heq
 
 /-- The search. `initCall` steps `model.Init`, the sentinel is linked in front of
 the entries, and a nonempty list enters the loop. `errNil` makes `ctx.Err()`
@@ -911,6 +920,31 @@ theorem checkSingle.wp_proof : checkSingle.spec (GF := GF) (hG := hG) :=
                   · iframe
                     iexact Hhash
                   iintro %key ⟨Hlin, Hst', _⟩
+                  wp_auto
+                  wp_apply +noauto wp_map_lookup1 $$ Hcm as Hcm
+                  wp_pures
+                  wp_auto
+                  wp_bind (App (App (App (App (Val #(functions cacheContains [])) (Val #model))
+                    (Val #(zero_val GoSlice))) (Val #lin)) (Val #st'))
+                  ihave Heq := equalCall_of_isEqHash (GF := GF) rep model $$ HeqHash
+                  ihave Hbk : ((slice.nil : GoSlice) ↦* ([] : List cacheEntry) : IProp GF) $$ []
+                  · have hnil : (zero_val GoSlice : GoSlice) = slice.nil := rfl
+                    rw [← hnil]
+                    iapply ownSlice_nil
+                  wp_apply (cacheContains.wp_proof (GF := GF) (hG := hG)
+                    (fun _ => rep) (fun _ _ => True) model (zero_val GoSlice) []
+                    (DFrac.own 1) lin
+                    (bsSet (List.replicate (bsChunks (uint.nat (BitVec.sdiv hist.len (W64 2)))) (W64 0))
+                      hd.2.1.id')
+                    (DFrac.own 1) 0 st' s') $$ [Heq Hbk Hlin Hst']
+                  · have hnil : (zero_val GoSlice : GoSlice) = slice.nil := rfl
+                    rw [hnil]
+                    iframe Hbk Hlin Hst'
+                    isplit
+                    · iexact Heq
+                    · iapply BigSepL.bigSepL_nil.2
+                      itrivial
+                  iintro %hit ⟨Hbk, _, Hlin, Hst', _⟩
                   exact checkSingle_call_branch_go
                 · exact absurd Hbad (by decide)
         · iunfold errNil at Herr
