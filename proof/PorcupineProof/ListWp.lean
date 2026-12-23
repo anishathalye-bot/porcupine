@@ -195,6 +195,19 @@ theorem linkedOk_call_of_match {es : List entry} {ns : List (Loc × entry × Loc
         · simpa [List.drop_succ_cons] using hmm
         · simpa [List.drop_succ_cons] using hsuf
 
+/-- A non-null match is a later node, so the suffix after that node is nonempty. -/
+theorem linkedOk_match_suffix {es : List entry} {ns : List (Loc × entry × Loc)}
+    (h : linkedOk es ns) {p : Nat} {nd : Loc × entry × Loc}
+    (hp : ns[p]? = some nd) (hm : nd.2.2 ≠ null) :
+    ns.drop (p + 1) ≠ [] := by
+  obtain ⟨e, suf, -, -, -, hmatch, hsuf⟩ := linkedOk_call_of_match h hp hm
+  intro hnil
+  have hsufnil : suf = [] := by rw [← hsuf]; exact hnil
+  have : nd.2.2 = null := by
+    rw [hmatch, hsuf, hsufnil]
+    cases es.drop (p + 1) <;> simp [matchOf]
+  exact hm this
+
 /-- The nodes `lift` leaves in the list: everything except the call and its return.
 `unlift` puts those two nodes back. -/
 def kept (call ret : Loc) (ns : List (Loc × entry × Loc)) : List (Loc × entry × Loc) :=

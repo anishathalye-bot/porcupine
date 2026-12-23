@@ -137,11 +137,6 @@ method `lin.set(entry.id)`, which needs
 and `lift`. -/
 noncomputable def checkSingle_call_branch_go {α : Sort _} : α := by sorry
 
-/-- A refusal whose suffix is empty. Remaining goal: `entry.next` is nil, and
-the next iteration has no node for the cursor. The invariant only names a
-cursor that is still a node of the list. -/
-noncomputable def checkSingle_later_go {α : Sort _} : α := by sorry
-
 /-- The first entry of an unlifted history, when that entry is a call. -/
 theorem call_at_head {σ α : Type} (_M : SeqModel σ α) (e : entry) (es : List entry)
     (hcall : e.kind' = false) :
@@ -155,9 +150,9 @@ nil, so the body continues. An empty entry list returns `true` by
 `checkSingle_epilogue`. The first call uses `inv_init` and
 `checkSingle_call_branch` through `StepContext`, then stores `ok` and
 `newState` and sees a nil `ctx.Err`. A refused step stores `entry.next` and
-re-enters the loop at that node (`p = 1`). The remaining holes are
-`checkSingle_pop_nil_go`, `checkSingle_call_branch_go`, and
-`checkSingle_later_go`. -/
+re-enters the loop at the next node. A refusal cannot land past the last node:
+a non-null match is a later node. The remaining holes are
+`checkSingle_pop_nil_go` and `checkSingle_call_branch_go`. -/
 theorem checkSingle.wp_proof : checkSingle.spec (GF := GF) (hG := hG) :=
     fun M h rep ctx model hist goes _ dq hes => by
   wp_start as ⟨Hhist, #Hinit, #Hstep, Herr, #HeqHash⟩
@@ -537,7 +532,14 @@ theorem checkSingle.wp_proof : checkSingle.spec (GF := GF) (hG := hG) :=
                 · iexact Herr
                 cases suf with
                 | nil =>
-                  exact checkSingle_later_go
+                  have hget : (hd :: rest)[p]? = some nd := by
+                    rw [Hsplit.1, ← Hsplit.2.1]
+                    simp
+                  have hne := linkedOk_match_suffix hokL hget hmatch
+                  have hdrop : (hd :: rest).drop (p + 1) = [] := by
+                    rw [Hsplit.1, ← Hsplit.2.1]
+                    simp
+                  exact absurd hdrop hne
                 | cons nd2 suf2 =>
                   ihave Hnode2' :
                       nd.1 ↦ ({ value' := nd.2.1.value', match' := nd.2.2, id' := nd.2.1.id',
@@ -776,7 +778,7 @@ theorem checkSingle.wp_proof : checkSingle.spec (GF := GF) (hG := hG) :=
                   · iexact Herr
                   cases rest with
                   | nil =>
-                    exact checkSingle_later_go
+                    exact absurd hmem (by simp)
                   | cons nd2 suf2 =>
                     ihave Hnode' :
                         hd.1 ↦ linkedNode hd.2.1 hd.2.2 (chainHead (nd2 :: suf2)) «$a0_ptr» $$ [Hnode]
