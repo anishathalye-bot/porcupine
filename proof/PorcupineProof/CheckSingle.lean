@@ -134,8 +134,11 @@ noncomputable def checkSingle_pop_nil_go {α : Sort _} : α := by sorry
 advances the cursor. At the first node, `linearized.set` and `cacheKey` have
 run, and `cacheContains` returns false on the empty bucket. The miss branch
 clones the bitset, inserts the cache entry, pushes the call, and stores the
-new state. Remaining goal: `lift(entry)` and `entry = headEntry.next`. The
-loop invariant still names the original list, which `lift` changes. -/
+new state. When the return is the next node, `lift_adjacent_list` runs and
+`entry` becomes `headEntry.next`. Remaining: the same lift when the return is
+not adjacent, and re-establishing the loop invariant. `HI` still names the
+original list, and the framed bitset, cache, calls, and state are still the
+values from loop entry. -/
 noncomputable def checkSingle_call_branch_go {α : Sort _} : α := by sorry
 
 /-- The first entry of an unlifted history, when that entry is a call. -/
@@ -1012,10 +1015,41 @@ theorem checkSingle.wp_proof : checkSingle.spec (GF := GF) (hG := hG) :=
                   wp_pures
                   wp_store
                   wp_pures
-                  -- Remaining goal: `lift(entry)` of the current list, then
-                  -- `entry = headEntry.next`. The invariant still names the
-                  -- original list `hd :: rest`, which `lift` changes.
-                  exact checkSingle_call_branch_go
+                  wp_load
+                  wp_pures
+                  -- `lift` needs the call followed by its return. The match is
+                  -- that return, so the suffix is nonempty.
+                  cases rest with
+                  | nil =>
+                    exact absurd hmem (by simp)
+                  | cons r0 rs =>
+                    obtain ⟨c, ec, m⟩ := hd
+                    obtain ⟨r, er, mr⟩ := r0
+                    ihave HchainL :
+                        linked «$a0_ptr» ((c, ec, m) :: (r, er, mr) :: rs) $$ [Hnode Htail]
+                    · iapply (linked_cons «$a0_ptr» c ec m ((r, er, mr) :: rs)).mpr
+                      iframe Hnode Htail
+                    by_cases hadj : r = m
+                    · subst hadj
+                      wp_apply (lift_adjacent_list (GF := GF) (hG := hG)
+                        «$a0_ptr»
+                        ({ value' := GoInterface.nil, match' := null, id' := W64 (-1),
+                           next' := c, prev' := null } : node)
+                        c r ec er mr rs rfl) $$ [Hsent HchainL]
+                      · iframe
+                      iintro ⟨Hsent, Hkept, Hcall, Hret⟩
+                      wp_pures
+                      wp_load
+                      wp_pures
+                      wp_load
+                      wp_pures
+                      wp_store
+                      -- Remaining: re-establish the loop invariant on the kept list.
+                      -- `HI` still names `hd :: rest`, and the framed bitset, cache,
+                      -- calls, and state are still the values from loop entry.
+                      exact checkSingle_call_branch_go
+                    · -- The return is not adjacent. Remaining: `lift_one_list` and `lift_gap`.
+                      exact checkSingle_call_branch_go
                 · exact absurd Hbad (by decide)
         · iunfold errNil at Herr
           iexfalso
