@@ -134,6 +134,67 @@ def linkedOk : List entry → List (Loc × entry × Loc) → Prop
       linkedOk es ns
   | _, _ => False
 
+/-- The entry stored at position `p` is the `p`th entry of the history. -/
+theorem linkedOk_get {es : List entry} {ns : List (Loc × entry × Loc)}
+    (h : linkedOk es ns) {p : Nat} {nd : Loc × entry × Loc}
+    (hp : ns[p]? = some nd) :
+    ∃ e, es[p]? = some e ∧ nd.2.1 = e := by
+  induction es generalizing ns p with
+  | nil =>
+    cases ns with
+    | nil => simp at hp
+    | cons _ _ => simp [linkedOk] at h
+  | cons e es ih =>
+    cases ns with
+    | nil => simp [linkedOk] at h
+    | cons nd0 ns =>
+      simp only [linkedOk] at h
+      obtain ⟨heq, -, hok⟩ := h
+      cases p with
+      | zero =>
+        simp only [List.getElem?_cons_zero, Option.some.injEq] at hp
+        subst hp
+        exact ⟨e, by simp, heq⟩
+      | succ p =>
+        simp only [List.getElem?_cons_succ] at hp ⊢
+        exact ih hok hp
+
+/-- A node whose match is not null is a call, and its match is a later node. -/
+theorem linkedOk_call_of_match {es : List entry} {ns : List (Loc × entry × Loc)}
+    (h : linkedOk es ns) {p : Nat} {nd : Loc × entry × Loc}
+    (hp : ns[p]? = some nd) (hm : nd.2.2 ≠ null) :
+    ∃ e suf, es[p]? = some e ∧ nd.2.1 = e ∧ e.kind' = false ∧
+      nd.2.2 = matchOf e.id' (es.drop (p + 1)) ((ns.drop (p + 1)).map (·.1)) ∧
+      ns.drop (p + 1) = suf := by
+  induction es generalizing ns p nd with
+  | nil =>
+    cases ns with
+    | nil => simp at hp
+    | cons _ _ => simp [linkedOk] at h
+  | cons e es ih =>
+    cases ns with
+    | nil => simp [linkedOk] at h
+    | cons nd0 ns =>
+      simp only [linkedOk] at h
+      obtain ⟨heq, hmatch, hok⟩ := h
+      cases p with
+      | zero =>
+        simp only [List.getElem?_cons_zero, Option.some.injEq] at hp
+        subst hp
+        have hkind : e.kind' = false := by
+          cases hk : e.kind'
+          · rfl
+          · have : nd0.2.2 = null := by simpa [hk] using hmatch
+            exact absurd this hm
+        refine ⟨e, ns, by simp, heq, hkind, ?_, by simp⟩
+        simpa [hkind] using hmatch
+      | succ p =>
+        simp only [List.getElem?_cons_succ] at hp
+        obtain ⟨e', suf, he', hnd, hk, hmm, hsuf⟩ := ih hok hp hm
+        refine ⟨e', suf, by simpa using he', hnd, hk, ?_, ?_⟩
+        · simpa [List.drop_succ_cons] using hmm
+        · simpa [List.drop_succ_cons] using hsuf
+
 /-- The nodes `lift` leaves in the list: everything except the call and its return.
 `unlift` puts those two nodes back. -/
 def kept (call ret : Loc) (ns : List (Loc × entry × Loc)) : List (Loc × entry × Loc) :=
