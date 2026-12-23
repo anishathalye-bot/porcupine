@@ -117,7 +117,7 @@ abbrev cacheContains.spec : Prop :=
         lin ↦*{dq} ws ∗ rep k st t : IProp GF) }}
       (App (App (App (App (Val (@! cacheContains)) (Val #m)) (Val #bk)) (Val #lin)) (Val #st))
     {{ (b : Bool), RET #b; bk ↦*{dqb} ces ∗ ([∗list] ce ∈ ces, entryOwn rep P ce) ∗
-        lin ↦*{dq} ws ∗ rep k st t ∗ ⌜b = true → P ws t⌝ }}
+        lin ↦*{dq} ws ∗ rep k st t ∗ ⌜b = true → P ws t⌝ ∗ ⌜ces = [] → b = false⌝ }}
 
 theorem cacheContains.wp_proof : cacheContains.spec (GF := GF) (hG := hG) (σ := σ) :=
     fun rep P m bk ces dqb lin ws dq k st t => by
@@ -188,9 +188,15 @@ theorem cacheContains.wp_proof : cacheContains.spec (GF := GF) (hG := hG) (σ :=
         iapply HΦ
         iframe
         ipureintro
-        intro _
-        rw [Hb rfl]
-        exact HP
+        constructor
+        · intro _
+          rw [Hb rfl]
+          exact HP
+        · intro hnil
+          subst hnil
+          -- A hit loads an element, so the bucket is not empty.
+          have := Hce_lookup
+          simp at this
     · simp only [hw, bsEqual, decide_false]
       wp_auto
       have hset (l : List cacheEntry) (n : Nat) (hn : n < l.length) : l.set n l[n] = l := by
@@ -221,8 +227,12 @@ theorem cacheContains.wp_proof : cacheContains.spec (GF := GF) (hG := hG) (σ :=
   · iapply HΦ
     iframe
     ipureintro
-    intro h
-    cases h
+    constructor
+    · intro h
+      cases h
+    · intro hnil
+      subst hnil
+      rfl
 
 end wp
 
