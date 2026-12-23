@@ -124,10 +124,10 @@ abbrev checkSingle.spec : Prop :=
     {{ (b : Bool) (lin : GoSlice), RET (PairV #b #lin);
         hist ↦*{dq} goes ∗ ⌜b = true ↔ Linearizable M h⌝ }}
 
-/-- The match-nil arm. At the first node, an empty `calls` slice returns false,
-and a return there is `inv_fail`. Remaining goal: a call whose match is null,
-the same arm at a later cursor, and the nonempty-stack pop (`bitset.clear`,
-`unlift`, `entry = entry.next`). -/
+/-- The match-nil arm. With an empty `calls` slice, a return returns false by
+`inv_fail`, including at a cursor past the first node. Remaining goal: a call
+whose match is null, and the nonempty-stack pop (`bitset.clear`, `unlift`,
+`entry = entry.next`). -/
 noncomputable def checkSingle_pop_nil_go {α : Sort _} : α := by sorry
 
 /-- The `if ok` arm. At a nonempty prefix, `StepContext` runs and a refusal
@@ -360,11 +360,59 @@ theorem checkSingle.wp_proof : checkSingle.spec (GF := GF) (hG := hG) :=
           wp_apply HerrKeep
           by_cases hmatch : nd.2.2 = null
           · simp only [hmatch]
-            -- Remaining goal: the match-nil arm at a cursor past the head.
-            -- `len(calls)` is not known to be 0, and the pop needs the top
-            -- frame, `bitset.clear`, `unlift` of the current list, and
-            -- `entry = entry.next`.
-            exact checkSingle_pop_nil_go
+            wp_pures
+            wp_load
+            wp_pures
+            wp_load
+            wp_pures
+            wp_store
+            wp_pures
+            wp_store
+            wp_pures
+            rw [exceptionDo_unseal]
+            dsimp only [exceptionDoDef]
+            wp_pures
+            rw [returnVal_unseal]
+            simp only [returnValDef]
+            wp_pures
+            rw [show (glv((#go!"return", #())) : val) = returnVal #() by
+              rw [returnVal_unseal]; rfl]
+            iapply wp_for_post_return
+            wp_pures
+            rw [returnVal_unseal]
+            simp only [returnValDef]
+            wp_pures
+            wp_load
+            wp_pures
+            wp_load
+            wp_pures
+            iapply HΦ
+            iframe Hhist
+            ipureintro
+            have hget : (hd :: rest)[p]? = some nd := by
+              rw [Hsplit.1, ← Hsplit.2.1]
+              simp
+            obtain ⟨e, he, hnde⟩ := linkedOk_get hokL hget
+            have hret : e.kind' = true := by
+              cases hkind : e.kind'
+              · -- A call with a null match. Remaining: this case.
+                exact checkSingle_pop_nil_go
+              · rfl
+            have hp : (rem (historyOf goes) ([] : List Nat))[p]? =
+                some (⟨true, uint.nat e.id'⟩ : Entry) := by
+              have hmap : (historyOf goes)[p]? = some (theoryOf e) := by
+                simp [historyOf, he]
+              have hth : theoryOf e = ⟨true, uint.nat e.id'⟩ := by
+                simp [theoryOf, hret]
+              have hrem : rem (historyOf goes) ([] : List Nat) = historyOf goes := by
+                simp [rem]
+              rw [hrem, hmap, hth]
+            have hnl := inv_fail (M := M) hes Hinv hp (by simp [hret])
+            constructor
+            · intro hfalse
+              cases hfalse
+            · intro hlin
+              exact absurd hlin hnl
           · simp only [hmatch, decide_eq_false hmatch, Bool.not_false, ite_true]
             wp_pures
             wp_load
