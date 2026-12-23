@@ -1061,6 +1061,52 @@ theorem lift_one_list (pred : Loc) (vp : node) (c m r : Loc) (ec em er : entry) 
     iapply (linked_cons (GF := GF) m s es ms suf).mpr
     iframe Hs' Hrest
 
+/-- Open the node at `pre ++ nd :: suf`. The wand puts that node and its suffix
+back, restoring the whole chain. -/
+theorem linked_cursor (start : Loc) (pre : List (Loc × entry × Loc))
+    (nd : Loc × entry × Loc) (suf : List (Loc × entry × Loc)) :
+    linked (GF := GF) start (pre ++ nd :: suf) ⊢
+      ∃ pred : Loc,
+        nd.1 ↦ linkedNode nd.2.1 nd.2.2 (chainHead suf) pred ∗
+        linked nd.1 suf ∗
+        (nd.1 ↦ linkedNode nd.2.1 nd.2.2 (chainHead suf) pred -∗
+          linked nd.1 suf -∗
+          linked start (pre ++ nd :: suf)) := by
+  induction pre generalizing start with
+  | nil =>
+    simp only [List.nil_append]
+    have h := linked_cons (GF := GF) start nd.1 nd.2.1 nd.2.2 suf
+    rw [show (nd.1, nd.2.1, nd.2.2) = nd from rfl] at h
+    iintro H
+    ihave Hopen := h.mp $$ H
+    icases Hopen with ⟨Hn, Hs⟩
+    iexists start
+    iframe Hn Hs
+    iintro Hn Hs
+    iapply h.mpr
+    iframe Hn Hs
+  | cons x pre ih =>
+    simp only [List.cons_append]
+    iintro H
+    ihave Hopen :
+        iprop(x.1 ↦ linkedNode x.2.1 x.2.2 (chainHead (pre ++ nd :: suf)) start ∗
+          linked x.1 (pre ++ nd :: suf)) $$ [H]
+    · have h := linked_cons (GF := GF) start x.1 x.2.1 x.2.2 (pre ++ nd :: suf)
+      rw [show (x.1, x.2.1, x.2.2) = x from rfl] at h
+      iapply h.mp
+      iexact H
+    icases Hopen with ⟨Hx, Hrest⟩
+    ihave Hcur := ih (start := x.1) $$ Hrest
+    icases Hcur with ⟨%pred, Hn, Hs, Hback⟩
+    iexists pred
+    iframe Hn Hs
+    iintro Hn Hs
+    ispecialize Hback $$ Hn Hs
+    have h := linked_cons (GF := GF) start x.1 x.2.1 x.2.2 (pre ++ nd :: suf)
+    rw [show (x.1, x.2.1, x.2.2) = x from rfl] at h
+    iapply h.mpr
+    iframe Hx Hback
+
 /-- The last node of a nonempty list. -/
 def lastNode (x : Loc × entry × Loc) (xs : List (Loc × entry × Loc)) : Loc × entry × Loc :=
   (x :: xs).getLast (by simp)

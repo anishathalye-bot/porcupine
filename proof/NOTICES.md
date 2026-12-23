@@ -49,7 +49,9 @@ are the pointer updates when the return is the call's next node, for an
 arbitrary suffix. `lift_one_end`, `lift_one_more`, and `lift_one_list` cover
 a single node between the call and its return. `linked_follow_open` opens the
 last node of a longer gap and puts it back with a new `next`. `lift_gap` and
-`unlift_gap` are that case for any suffix after the return.
+`unlift_gap` are that case for any suffix after the return. `linked_cursor`
+opens the node at an arbitrary prefix, which the search loop uses to read the
+cursor at position `p`.
 
 Copyright (c) 2026 Upamanyu Sharma
 
